@@ -76,7 +76,7 @@ export function linkTo(name) {
 }
 
 export function viewTitle(name) {
-  if (!name || name === 'desktop') return 'Alex C. Berk — BerkOS'
+  if (!name || name === 'desktop') return 'BerkOS by Alex C. Berk'
   const [app,id,edition,game] = name.split('/')
   const item = catalog.find(item=>item.id === id)
   let title = apps[app]?.title || panels[app]

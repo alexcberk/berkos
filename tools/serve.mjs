@@ -41,7 +41,7 @@ function desktopView(html,name) {
   const escape = text=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
   const canonical = 'https://alexcberk.com/'+name
   const title = escape(viewTitle(name))
-  return Buffer.from(html.replaceAll('Alex C. Berk — BerkOS',()=>title)
+  return Buffer.from(html.replaceAll(viewTitle(),()=>title)
     .replaceAll('"https://alexcberk.com/"',()=>'"'+escape(canonical)+'"'))
 }
 
@@ -88,8 +88,10 @@ const server = createServer(async (request,response)=>{
     response.setHeader('X-Frame-Options','DENY')
     response.setHeader('Referrer-Policy','strict-origin-when-cross-origin')
     response.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=(), payment=(), usb=()')
-    response.setHeader('Cross-Origin-Resource-Policy','same-origin')
+    const shareCard = path === '/assets/berkos-card.jpg'
+    response.setHeader('Cross-Origin-Resource-Policy',shareCard ? 'cross-origin' : 'same-origin')
     response.setHeader('Cache-Control',path.endsWith('.html') ? 'no-store, no-transform' :
+      shareCard ? 'public, max-age=3600, no-transform' :
       versionedEngine ? 'private, max-age=86400, no-transform' : 'private, no-cache, no-transform')
     if (target) {
       const html = desktopView(await readFile(file,'utf8'),route(...target))
