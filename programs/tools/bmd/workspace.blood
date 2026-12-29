@@ -1,0 +1,4 @@
+Workspace {
+    members: ["pkg/bmd", "pkg/ansi", "pkg/html", "pkg/md"]
+    toolchain: "0.0.25"
+}

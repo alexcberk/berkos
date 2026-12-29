@@ -1,0 +1,7 @@
+Package {
+    name: "berkos"
+    src: "."
+    entry: "berkos.syscall"
+    caps: []
+    ffi: Ffi { symbols: ["berk_call"] }
+}

@@ -1,0 +1,112 @@
+namespace berkvt
+
+priv extern service Display {
+    fn span(row: u32, text: [u8], fg: u32, bg: u32, bold: u32) -> u32 = "vt_run"
+}
+
+priv fn band(mut g: terminal.Grid, y: u64, fg: u32, bg: u32) -> terminal.Style {
+    let style = terminal.style_full(terminal.hex_color(fg), terminal.hex_color(bg), terminal.ATTR_BOLD)
+    terminal.clear_rect(mut g, terminal.rect(0, y, g.cols, 1), style)
+    style
+}
+
+// Each process has six words (PID, grant mask, turns, paused, pages, name length)
+// and one 16-byte UTF-8 slot. Only the supervisor supplies process names.
+priv fn draw(mut g: terminal.Grid, info: [u32], names: [u8], selected: u64, first: u64) {
+    let n = info.len / 6
+    let title = band(mut g, 0, 0xc7f5eb, 0x193838)
+    let _ = terminal.put_str(mut g, 1, 0, "BerkOS / Processes", title)
+    let _ = terminal.put_u64(mut g, g.cols - 9, 0, 2, if n == 0 { 0 } else { selected + 1 }, title)
+    let _ = terminal.put_str(mut g, g.cols - 6, 0, "of", title)
+    let _ = terminal.put_u64(mut g, g.cols - 3, 0, 2, n, title)
+
+    let label = terminal.style_fg(terminal.hex_color(0x96b4c5))
+    let text = terminal.style_fg(terminal.hex_color(0xdce9ef))
+    let accent = terminal.style_fg(terminal.hex_color(0x76e2c1))
+    let pid_width: u64 = 3
+    let pages: u64 = 0
+    let paused: u64 = 0
+    let total_turns: u64 = 0
+    for i in 0..n {
+        pid_width = std.num.max<u64>(pid_width, std.text.decimal_len(info[i * 6].to_u64()))
+        pages += info[i * 6 + 4].to_u64()
+        paused += info[i * 6 + 3].to_u64()
+        total_turns += info[i * 6 + 2].to_u64()
+    }
+    let name_col = pid_width + 2
+    let turns = g.cols - 11
+    let state_col = g.cols / 2 - 6
+    let pages_col = g.cols * 2 / 3 - 5
+    let grants_col = if g.cols >= 62 { g.cols * 5 / 6 - 8 } else { turns - 8 }
+    let end = if g.cols >= 62 { state_col } else if g.cols >= 42 { grants_col } else { turns }
+    let _ = terminal.put_str(mut g, pid_width - 2, 1, "PID", label)
+    let _ = terminal.put_str(mut g, name_col, 1, "NAME", label)
+    if g.cols >= 62 {
+        let _ = terminal.put_str(mut g, state_col, 1, "STATE", label)
+        let _ = terminal.put_str(mut g, pages_col, 1, "PAGES", label)
+    }
+    if g.cols >= 42 { let _ = terminal.put_str(mut g, grants_col, 1, "GRANTS", label) }
+    let _ = terminal.put_str(mut g, turns + 5, 1, "TURNS", label)
+
+    for i in first..std.num.min<u64>(n, first + g.rows - 4) {
+        let y = 2 + (i - first)
+        let k = i * 6
+        let style = if i == selected { band(mut g, y, 0x092525, 0x76e2c1) } else { text }
+        let name = std.text.from_utf8_slice(names[(i * 16)..(i * 16 + info[k + 5].to_u64())]) ?? "?"
+        let _ = terminal.put_u64(mut g, 1, y, pid_width, info[k].to_u64(), style)
+        let _ = terminal.put_str_clipped(mut g, name_col, y, end - name_col - 1, name, style)
+        if g.cols >= 62 {
+            let state = if info[k + 3] == 0 { "running" } else { "paused" }
+            let _ = terminal.put_str(mut g, state_col, y, state, style)
+            let _ = terminal.put_u64(mut g, pages_col, y, 5, info[k + 4].to_u64(), style)
+        }
+        if g.cols >= 42 { let _ = terminal.put_u64(mut g, grants_col, y, 6, info[k + 1].to_u64(), style) }
+        let _ = terminal.put_u64(mut g, turns, y, 10, info[k + 2].to_u64(), style)
+    }
+    let detail = g.rows - 2
+    if n == 0 {
+        let _ = terminal.put_str(mut g, 1, 2, "No processes", label)
+    } else if g.cols >= 62 {
+        let _ = terminal.put_str(mut g, 1, detail, "Total", accent)
+        let _ = terminal.put_u64(mut g, 8, detail, 2, paused, text)
+        let _ = terminal.put_str(mut g, 11, detail, "paused", label)
+        let _ = terminal.put_u64(mut g, 19, detail, 4, pages, text)
+        let _ = terminal.put_str(mut g, 24, detail, "pages", label)
+        let _ = terminal.put_u64(mut g, 31, detail, 0, total_turns, text)
+        let _ = terminal.put_str(mut g, 32 + std.text.decimal_len(total_turns), detail, "turns", label)
+    } else {
+        let k = selected * 6
+        let _ = terminal.put_str(mut g, 1, detail, "Grants", label)
+        let _ = terminal.put_u64(mut g, 8, detail, 3, info[k + 1].to_u64(), text)
+        let _ = terminal.put_str(mut g, 13, detail, "Pages", label)
+        let _ = terminal.put_u64(mut g, 19, detail, 3, info[k + 4].to_u64(), text)
+        let _ = terminal.put_str(mut g, 24, detail, if info[k + 3] == 0 { "live" } else { "paused" }, accent)
+    }
+    let _ = terminal.put_str(mut g, 1, g.rows - 1, "↑↓ Move  Enter Focus  Q Quit", accent)
+}
+
+@export("vt_render")
+pub fn call(info: [u32], names: [u8], cols: u32, rows: u32, selected: u32) -> u32 needs { Display } {
+    if cols < 30 || cols > 120 || rows < 8 || rows > 48 { return 0xffffffff }
+    let n = info.len / 6
+    if n > 32 || info.len != n * 6 || names.len != n * 16 || (n > 0 && selected.to_u64() >= n) { return 0xffffffff }
+    for i in 0..n { if info[i * 6 + 5] > 16 { return 0xffffffff } }
+    let capacity = rows.to_u64() - 4
+    let first = if n <= capacity || selected.to_u64() < capacity / 2 { 0u64 }
+        else { std.num.min<u64>(selected.to_u64() - capacity / 2, n - capacity) }
+    let grid = terminal.new_grid(cols.to_u64(), rows.to_u64())
+    draw(mut grid, info, names, selected.to_u64(), first)
+    let enc = terminal.new_encoder(false)
+    let bytes = std.bytes.Bytes.new()
+    let _ = terminal.diff(mut grid, mut enc, mut bytes)
+    let term = vt.Terminal.new(rows.to_u64(), cols.to_u64())
+    term.feed(bytes.view_of())
+    let snap = term.snapshot()
+    for y in 0..snap.rows.len() {
+        for run in snap.rows[y].runs {
+            let _ = Display.span(y.to_u32(), std.bytes.of_str(run.text), run.style.fg.raw(), run.style.bg.raw(),
+                if (run.style.attrs & vt.ATTR_BOLD) != 0 { 1 } else { 0 })
+        }
+    }
+    first.to_u32()
+}

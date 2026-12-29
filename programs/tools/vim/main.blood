@@ -1,0 +1,359 @@
+namespace vim
+
+// Persistent words in the worker's allocation. All offsets are UTF-8 byte offsets.
+priv const SIZE: u64 = 0
+priv const POS: u64 = 1
+priv const MODE: u64 = 2
+priv const CMD: u64 = 3
+priv const PREFIX: u64 = 4
+priv const PENDING: u64 = 5
+priv const OLD_SIZE: u64 = 6
+priv const OLD_POS: u64 = 7
+priv const UNDO: u64 = 8
+priv const GROUP: u64 = 9
+priv const ORIGIN: u64 = 10
+priv const CLIP: u64 = 11
+priv const LINE: u64 = 12
+priv const QUERY: u64 = 13
+priv const CRLF: u64 = 14
+
+priv const NORMAL: u32 = 0
+priv const INSERT: u32 = 1
+priv const COMMAND: u32 = 2
+priv const FULL: u32 = 5
+
+priv fn newline(t: [u8], p: u64) -> bool {
+    p < t.len && (t[p] == 10 || (t[p] == 13 && p + 1 < t.len && t[p+1] == 10))
+}
+
+priv fn left(t: [u8], p: u64) -> u64 {
+    if p == 0 { return 0 }
+    let i = p - 1
+    if i > 0 && t[i] == 10 && t[i-1] == 13 { return i - 1 }
+    while i > 0 && (t[i] & 192) == 128 { i -= 1 }
+    i
+}
+
+priv fn right(t: [u8], p: u64) -> u64 {
+    if p >= t.len { return t.len }
+    let i = p + 1
+    if t[p] == 13 && i < t.len && t[i] == 10 { return i + 1 }
+    while i < t.len && (t[i] & 192) == 128 { i += 1 }
+    i
+}
+
+priv fn home(t: [u8], p: u64) -> u64 {
+    let i = p
+    while i > 0 && t[i-1] != 10 { i -= 1 }
+    i
+}
+
+priv fn indent(t: [u8], p: u64) -> u64 {
+    let i = home(t, p)
+    while i < t.len && (t[i] == 32 || t[i] == 9) { i += 1 }
+    i
+}
+
+priv fn tail(t: [u8], p: u64) -> u64 {
+    let i = p
+    while i < t.len && !newline(t, i) { i += 1 }
+    i
+}
+
+priv fn normal_pos(t: [u8], p: u64) -> u64 {
+    if (p == t.len || newline(t, p)) && p > 0 && t[p-1] != 10 { return left(t, p) }
+    p
+}
+
+priv fn vertical(t: [u8], p: u64, down: bool, inserting: bool) -> u64 {
+    let start = home(t, p)
+    let dst = start
+    if down {
+        let end = tail(t, p)
+        dst = right(t, end)
+        if end == t.len || (!inserting && dst == t.len) { return p }
+    } else {
+        if start == 0 { return p }
+        dst = home(t, left(t, start))
+    }
+    let i = start
+    while i < p && dst < t.len && !newline(t, dst) {
+        i = right(t, i)
+        dst = right(t, dst)
+    }
+    dst
+}
+
+priv fn kind(t: [u8], i: u64) -> u8 {
+    if i == t.len || t[i] <= 32 { return 0 }
+    let c = t[i]
+    if c >= 128 || c == 95 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) { return 1 }
+    2
+}
+
+priv fn after_word(t: [u8], p: u64) -> u64 {
+    let i = p
+    while i < t.len && kind(t, i) == kind(t, p) { i = right(t, i) }
+    i
+}
+
+priv fn word(t: [u8], p: u64, key: [u8]) -> u64 {
+    let i = p
+    if key.eq("b") {
+        i = left(t, i)
+        while i > 0 && kind(t, i) == 0 { i = left(t, i) }
+        while i > 0 && kind(t, left(t, i)) == kind(t, i) { i = left(t, i) }
+        return i
+    }
+    if key.eq("e") {
+        i = right(t, i)
+        while i < t.len && kind(t, i) == 0 { i = right(t, i) }
+        while i < t.len && kind(t, right(t, i)) == kind(t, i) { i = right(t, i) }
+    } else {
+        i = after_word(t, p)
+        while i < t.len && kind(t, i) == 0 { i = right(t, i) }
+    }
+    if i == t.len { left(t, i) } else { i }
+}
+
+priv fn find(mut s: [u32], t: [u8], query: [u8]) -> u32 {
+    let n = s[QUERY].to_u64()
+    if n == 0 { return 8 }
+    let i = s[POS].to_u64()
+    let wrapped = false
+    while t.len > 0 {
+        i = right(t, i)
+        if i == t.len {
+            if wrapped { break }
+            i = 0
+            wrapped = true
+        }
+        if i + n <= t.len && t[i..(i+n)].eq(query[0..n]) {
+            s[POS] = i.to_u32()
+            return 0
+        }
+        if wrapped && i >= s[POS].to_u64() { break }
+    }
+    8
+}
+
+priv fn prompt(mut s: [u32], t: [u8], cmd: [u8], mut query: [u8]) -> u32 {
+    if s[PREFIX] == '/' {
+        if cmd.len > 0 { s[QUERY] = std.slice.copy_bytes(mut query, cmd).to_u32() }
+        return find(mut s, t, query)
+    }
+    if cmd.eq("w") { return 1 }
+    if cmd.len > 2 && cmd[0..2].eq("w ") {
+        s[CMD] = cmd.len.to_u32()
+        return 11
+    }
+    if cmd.eq("q") { return 2 }
+    if cmd.eq("wq") { return 3 }
+    if cmd.eq("x") { return 10 }
+    if cmd.eq("q!") { return 4 }
+    if cmd.len == 0 { return 0 }
+    6
+}
+
+// Snapshot on the first actual edit of an insert session, so i Esc preserves undo.
+priv fn replace(mut s: [u32], mut buf: [u8], mut old: [u8], start: u64, end: u64, value: [u8]) -> u32 {
+    let size = s[SIZE].to_u64()
+    let n = size - (end - start) + value.len
+    if n > buf.len { return FULL }
+    if start == end && value.len == 0 { return 0 }
+    if s[GROUP] == 0 {
+        s[OLD_SIZE] = std.slice.copy_bytes(mut old, buf[0..size]).to_u32()
+        s[OLD_POS] = s[ORIGIN]
+        s[UNDO] = 1
+        s[GROUP] = 1
+    }
+    buf.copy_within(start + value.len, end, size - end)
+    let _ = std.slice.copy_bytes(mut buf[start..n], value)
+    s[SIZE] = n.to_u32()
+    s[POS] = (start + value.len).to_u32()
+    0
+}
+
+priv fn line_break(s: [u32]) -> [u8] {
+    if s[CRLF] == 1 { return "\r\n" }
+    "\n"
+}
+
+priv fn edit(mut s: [u32], mut buf: [u8], mut old: [u8], mut clip: [u8], mut cmd: [u8], mut query: [u8], op: u32, key: [u8]) -> u32 {
+    let t = buf[0..s[SIZE].to_u64()]
+    let p = s[POS].to_u64()
+    let inserting = s[MODE] == INSERT
+    let pending = s[PENDING]
+    s[PENDING] = 0
+    if op == 2 {
+        if inserting { return replace(mut s, mut buf, mut old, p, p, key) }
+        return 0
+    }
+    if key.eq("Escape") {
+        if inserting && p > 0 && t[p-1] != 10 { s[POS] = left(t, p).to_u32() }
+        s[MODE] = NORMAL
+        s[CMD] = 0
+        return 0
+    }
+    let scalar = key.len > 0 && right(key, 0) == key.len
+    if s[MODE] == COMMAND {
+        let n = s[CMD].to_u64()
+        if key.eq("Enter") {
+            s[MODE] = NORMAL
+            s[CMD] = 0
+            return prompt(mut s, t, cmd[0..n], mut query)
+        }
+        if key.eq("Backspace") {
+            if n == 0 { s[MODE] = NORMAL }
+            s[CMD] = left(cmd, n).to_u32()
+        } else if scalar {
+            if n + key.len > cmd.len { return 7 }
+            s[CMD] += std.slice.copy_bytes(mut cmd[n..(n + key.len)], key).to_u32()
+        }
+        return 0
+    }
+    // A write-copy result keeps its filename for one frame.
+    s[CMD] = 0
+    if !inserting {
+        s[GROUP] = 0
+        s[ORIGIN] = s[POS]
+    }
+    let dst = p
+    if pending == 'r' {
+        if !scalar || p == t.len || newline(t, p) { return 0 }
+        let result = replace(mut s, mut buf, mut old, p, right(t, p), key)
+        s[POS] = p.to_u32()
+        return result
+    } else if key.eq("ArrowLeft") || (!inserting && key.eq("h")) {
+        if p > 0 && t[p-1] != 10 { dst = left(t, p) }
+    } else if key.eq("ArrowRight") || (!inserting && key.eq("l")) {
+        if !newline(t, p) { dst = right(t, p) }
+    } else if key.eq("ArrowUp") || (!inserting && key.eq("k")) {
+        dst = vertical(t, p, false, inserting)
+    } else if key.eq("ArrowDown") || (!inserting && key.eq("j")) {
+        dst = vertical(t, p, true, inserting)
+    } else if key.eq("Home") || (!inserting && key.eq("0")) {
+        dst = home(t, p)
+    } else if key.eq("End") {
+        dst = tail(t, p)
+    } else if inserting {
+        if key.eq("Enter") { return replace(mut s, mut buf, mut old, p, p, line_break(s)) }
+        if key.eq("Tab") { return replace(mut s, mut buf, mut old, p, p, "\t") }
+        if key.eq("Backspace") { return replace(mut s, mut buf, mut old, left(t, p), p, "") }
+        if key.eq("Delete") { return replace(mut s, mut buf, mut old, p, right(t, p), "") }
+        if scalar { return replace(mut s, mut buf, mut old, p, p, key) }
+    } else if key.eq(":") || key.eq("/") {
+        s[MODE] = COMMAND
+        s[PREFIX] = key[0].to_u32()
+    } else if key.eq("n") {
+        return find(mut s, t, query)
+    } else if pending == 'Z' && key.eq("Z") { return 10 }
+    else if pending == 'Z' && key.eq("Q") { return 4 }
+    else if key.eq("D") || key.eq("C") || (key.eq("c") && pending == 'c') ||
+            ((key.eq("w") || key.eq("$")) && (pending == 'd' || pending == 'c' || pending == 'y')) {
+        let start = if key.eq("c") { home(t, p) } else { p }
+        let end = tail(t, p)
+        if key.eq("w") {
+            end = std.num.min<u64>(end, after_word(t, p))
+            if pending != 'c' {
+                while end < t.len && !newline(t, end) && kind(t, end) == 0 { end = right(t, end) }
+            }
+        }
+        s[CLIP] = std.slice.copy_bytes(mut clip, t[start..end]).to_u32()
+        s[LINE] = if key.eq("c") { 1 } else { 0 }
+        if pending == 'y' && (key.eq("w") || key.eq("$")) { return 0 }
+        if key.eq("C") || pending == 'c' { s[MODE] = INSERT }
+        return replace(mut s, mut buf, mut old, start, end, "")
+    } else if key.eq("$") {
+        dst = tail(t, p)
+    } else if key.eq("^") {
+        dst = indent(t, p)
+    } else if key.eq("w") || key.eq("b") || key.eq("e") {
+        dst = word(t, p, key)
+    } else if key.eq("G") {
+        dst = home(t, left(t, t.len))
+    } else if key.eq("g") && pending == 'g' {
+        dst = 0
+    } else if key.eq("i") || key.eq("I") || key.eq("a") || key.eq("A") {
+        if key.eq("a") && !newline(t, p) { dst = right(t, p) }
+        if key.eq("A") { dst = tail(t, p) }
+        if key.eq("I") { dst = indent(t, p) }
+        s[MODE] = INSERT
+    } else if key.eq("o") || key.eq("O") {
+        let at = if key.eq("o") { tail(t, p) } else { home(t, p) }
+        let result = replace(mut s, mut buf, mut old, at, at, line_break(s))
+        if result != 0 { return result }
+        s[MODE] = INSERT
+        if key.eq("O") { s[POS] = at.to_u32() }
+        return 0
+    } else if key.eq("x") || key.eq("s") || key.eq("Delete") {
+        if key.eq("s") { s[MODE] = INSERT }
+        if p < t.len && !newline(t, p) {
+            let end = right(t, p)
+            s[CLIP] = std.slice.copy_bytes(mut clip, t[p..end]).to_u32()
+            s[LINE] = 0
+            return replace(mut s, mut buf, mut old, p, end, "")
+        }
+    } else if (key.eq("d") && pending == 'd') || (key.eq("y") && pending == 'y') {
+        let start = home(t, p)
+        let end = tail(t, p)
+        s[CLIP] = std.slice.copy_bytes(mut clip, t[start..end]).to_u32()
+        s[LINE] = 1
+        if key.eq("d") {
+            if end == t.len && start > 0 { start = left(t, start) }
+            let result = replace(mut s, mut buf, mut old, start, right(t, end), "")
+            if start == s[SIZE].to_u64() && start > 0 {
+                s[POS] = home(buf, left(buf, start)).to_u32()
+            }
+            return result
+        }
+    } else if key.eq("g") || key.eq("d") || key.eq("y") || key.eq("c") || key.eq("r") || key.eq("Z") {
+        s[PENDING] = key[0].to_u32()
+    } else if key.eq("p") || key.eq("P") {
+        let n = s[CLIP].to_u64()
+        if s[LINE] == 1 {
+            let end = if key.eq("P") { home(t, p) } else { tail(t, p) }
+            let sep = line_break(s)
+            if t.len + sep.len + n > buf.len { return FULL }
+            let _ = replace(mut s, mut buf, mut old, end, end, sep)
+            let at = if key.eq("P") { end } else { end + sep.len }
+            let _ = replace(mut s, mut buf, mut old, at, at, clip[0..n])
+            dst = at
+        } else if n > 0 {
+            let at = if key.eq("P") || newline(t, p) { p } else { right(t, p) }
+            let result = replace(mut s, mut buf, mut old, at, at, clip[0..n])
+            if result != 0 { return result }
+            dst = left(buf, at + n)
+        }
+    } else if key.eq("u") {
+        if s[UNDO] == 0 { return 9 }
+        s[SIZE] = std.slice.copy_bytes(mut buf, old[0..s[OLD_SIZE].to_u64()]).to_u32()
+        dst = s[OLD_POS].to_u64()
+        s[UNDO] = 0
+    }
+    s[POS] = dst.to_u32()
+    0
+}
+
+@export("vim_run")
+pub fn call(mut s: [u32], mut buf: [u8], mut old: [u8], mut clip: [u8], mut cmd: [u8], mut query: [u8], op: u32, key: [u8]) -> u32 {
+    if op == 0 {
+        if key.len > buf.len { return FULL }
+        for i in 0..s.len { s[i] = 0 }
+        s[SIZE] = std.slice.copy_bytes(mut buf, key).to_u32()
+        for i in 0..key.len {
+            if key[i] == 10 {
+                if i > 0 && key[i-1] == 13 { s[CRLF] = 1 }
+                break
+            }
+        }
+        return 0
+    }
+    let result = edit(mut s, mut buf, mut old, mut clip, mut cmd, mut query, op, key)
+    let t = buf[0..s[SIZE].to_u64()]
+    let p = s[POS].to_u64()
+    if p > 0 && p < t.len && t[p-1] == 13 && t[p] == 10 { p -= 1 }
+    if s[MODE] == NORMAL { p = normal_pos(t, p) }
+    s[POS] = p.to_u32()
+    result
+}

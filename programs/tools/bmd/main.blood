@@ -1,0 +1,18 @@
+namespace bmd
+
+priv extern service ResultSink {
+    fn write(data: [u8]) -> u32 = "berkos_output"
+}
+
+@export("bmd_run")
+pub fn call(data: [u8]) -> u32 needs { ResultSink } {
+    if data.len > 65536 { return 1 }
+    // bmd --html receives the entire UTF-8 document in one chunk.
+    let r = renderer(Args {
+        flavor: .Document, output: .Html, width: 80, unsafe_html: false,
+    })
+    let out = md.Out.new(data.len * 2 + 64)
+    r.feed(data, mut out)
+    r.finish_into(mut out)
+    ResultSink.write(out.view_of())
+}

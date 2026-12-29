@@ -1,0 +1,9 @@
+Package {
+    name: "bjq"
+    src: "."
+    entry: "bjq.call"
+    deps: [Dep { name: "regex" }]
+    ffi: Ffi {
+        symbols: ["bjq_run"]
+    }
+}

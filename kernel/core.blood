@@ -1,0 +1,147 @@
+/// The entire supervisor state lives in an arena in this instance's linear memory.
+/// Each slot stores one process and a bounded queue of opaque message handles.
+namespace berkos
+
+priv const SIZE: u64 = 784
+priv const VERSION: u32 = 0x424b_0001
+priv const SLOTS: u32 = 32
+priv const WIDTH: u64 = 24
+priv const BASE: u64 = 16
+priv const LIMIT: u32 = 0x7fff_ffff
+
+priv fn slot(p: u32) -> u64 { BASE + (p % SLOTS).to_u64() * WIDTH }
+priv fn alive(mem: [u32], p: u32) -> bool {
+    p > 0 && p <= LIMIT && mem[slot(p)] == p
+}
+
+priv fn boot(mut mem: [u32]) -> u32 {
+    if mem[0] != 0 { return 0 }
+    for i: u64 in 0..SIZE { mem[i] = 0 }
+    mem[0] = VERSION
+    mem[1] = SLOTS
+    mem[2] = 1
+    let base = slot(1)
+    mem[base] = 1
+    mem[base+1] = 1
+    mem[base+2] = 255
+    mem[base+3] = 1
+    VERSION
+}
+
+/// Application permissions are intersected with the grants in the boot manifest.
+priv fn ceiling(kind: u32) -> u32 {
+    match kind {
+        1 | 2 => 83,
+        3 => 115,
+        4 | 9 => 51,
+        5 | 6 => 95,
+        7 => 31,
+        8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 => 19,
+        17 => 23,
+        _ => 0
+    }
+}
+
+priv fn create(mut mem: [u32], kind: u32, grants: u32, pages: u32) -> u32 {
+    let mask = ceiling(kind)
+    if mask == 0 || pages < 1 || pages > 256 || mem[4] + pages > 1024 { return 0 }
+    let next_id = mem[1]
+    for offset: u32 in 0..SLOTS {
+        let id = next_id + offset
+        if id > LIMIT { return 0 }
+        let start = slot(id)
+        if mem[start] == 0 {
+            mem[start] = id
+            mem[start+1] = kind
+            mem[start+2] = grants & mask
+            mem[start+3] = 1
+            mem[start+6] = pages
+            mem[1] = id + 1
+            mem[2] += 1
+            mem[4] += pages
+            return id
+        }
+    }
+    0
+}
+
+priv fn release(mut mem: [u32], caller: u32, id: u32) -> u32 {
+    if id <= 1 || (caller != 1 && caller != id) || !alive(mem, id) { return 0 }
+    let start = slot(id)
+    let pages = mem[start+6]
+    mem[4] -= pages
+    mem[2] -= 1
+    for j: u64 in 0..WIDTH { mem[start+j] = 0 }
+    1
+}
+
+priv fn resize(mut mem: [u32], start: u64, pages: u32) -> u32 {
+    if pages < 1 || pages > 256 { return 0 }
+    let total = mem[4] - mem[start+6] + pages
+    if total > 1024 { return 0 }
+    mem[4] = total
+    mem[start+6] = pages
+    pages
+}
+
+priv fn deliver(mut mem: [u32], id: u32, handle: u32) -> u32 {
+    if handle == 0 || !alive(mem, id) { return 0 }
+    let p = slot(id)
+    let count = mem[p+5]
+    if count >= 16 { return 0 }
+    let tail = (mem[p+4]+count) % 16
+    mem[p+8+tail.to_u64()] = handle
+    mem[p+5] = count+1
+    1
+}
+
+priv fn receive(mut mem: [u32], start: u64) -> u32 {
+    if mem[start+3] != 1 || mem[start+5] == 0 { return 0 }
+    let head = mem[start+4]
+    let at = start + 8 + head.to_u64()
+    let handle = mem[at]
+    mem[at] = 0
+    mem[start+4] = (head+1) % 16
+    mem[start+5] -= 1
+    handle
+}
+
+/// Rotate after each message, including messages arriving during dispatch.
+priv fn dispatch(mut mem: [u32]) -> u32 {
+    for offset: u32 in 0..SLOTS {
+        let index = (mem[3] + offset) % SLOTS
+        let p = slot(index)
+        if mem[p] != 0 && mem[p+3] == 1 && mem[p+5] != 0 {
+            mem[3] = (index+1) % SLOTS
+            if mem[p+7] != 0xffff_ffff { mem[p+7] += 1 }
+            if mem[5] != 0xffff_ffff { mem[5] += 1 }
+            return mem[p]
+        }
+    }
+    0
+}
+
+@export("berk_call")
+pub fn syscall(mut mem: [u32], op: u32, pid: u32, a: u32, b: u32, c: u32) -> u32 {
+    if mem.len != SIZE { return 0 }
+    if op == 0 { return boot(mut mem) }
+    if mem[0] != VERSION || !alive(mem, pid) { return 0 }
+    let me = slot(pid)
+    if op == 1 && pid == 1 { return create(mut mem, a, b, c) }
+    if op == 2 { return release(mut mem, pid, a) }
+    if op == 3 && pid == 1 && a > 1 && alive(mem, a) && (b == 1 || b == 2) {
+        mem[slot(a)+3] = b
+        return b
+    }
+    if op == 4 && a != 0 && (mem[me+2] & a) == a { return 1 }
+    if op == 5 && (mem[me+2] & 1) == 1 { return deliver(mut mem, a, b) }
+    if op == 6 && pid == 1 { return dispatch(mut mem) }
+    if op == 7 { return receive(mut mem, me) }
+    if op == 8 && pid != 1 { return resize(mut mem, me, a) }
+    if op == 9 && (pid == 1 || pid == a) && b < 8 && alive(mem, a) {
+        return mem[slot(a)+b.to_u64()]
+    }
+    if op == 10 && pid == 1 && a < SLOTS { return mem[slot(a)] }
+    if op == 11 && pid == 1 && a >= 2 && a <= 5 { return mem[a.to_u64()] }
+    0
+}

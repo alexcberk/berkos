@@ -1,0 +1,123 @@
+namespace semantic
+
+priv fn report(mut out: [u8], message: str) -> u32 {
+    let bytes = std.bytes.of_str(message)
+    if bytes.len() < 2 || bytes.len() > out.len { return std.u32.MAX }
+    for i in 0..bytes.len() { out[i] = bytes[i] }
+    bytes.len().to_u32()
+}
+
+priv fn issue(diags: Vec<blood.Diag>, pres: Option<blood.Presentation>) -> str {
+    if diags.len() == 0 { return "rejected" }
+    let why = blood.drive.Why.Rejected { diags: diags.clone() }
+    blood.drive_core.diag_row_human(blood.drive_core.diag_row(why, blood.drive_core.slot_names_of(pres)))
+}
+
+priv struct Scope {
+    names: blood.Names
+    env: blood.Sigs
+    spaces: Vec<Option<str>> = []
+    pkgs: Vec<blood.PackageId> = []
+    trusts: Vec<blood.PackageTrust> = []
+    facts: Vec<Option<blood.FactsSig>> = []
+    bir: bool = true
+    current: Option<blood.Presentation> = .None
+}
+
+/// Resolve every name before checking bodies. The one-member ownership solver
+/// can check a caller once every callee has published its summary.
+priv fn next_ready(rows: Vec<blood.resolve.Presented>, done: Vec<bool>, env: blood.Sigs) -> Option<u64> {
+    for i in 0..rows.len() {
+        if done[i] { continue }
+        let ready = true
+        for slot in rows[i].draft.def.slots {
+            if !env.defs.contains(slot.target) { ready = false; break }
+        }
+        if ready { return .Some(i) }
+    }
+    .None
+}
+
+priv fn analyze(mut scope: Scope, tree: blood.Surface, path: str, trust: blood.PackageTrust) -> str fails { blood.Rejected, blood.Unsupported, blood.own.SccRejected, blood.own.SccGap } {
+    let pkg = blood.PackageId.of_root(path)
+    let labels: Vec<(str, str, blood.Hash)> = []
+    scope.current = .None
+    for i in 0..tree.items.len() {
+        let item = tree.items[i]
+        let space = if item.ns != "" { item.ns } else { tree.ns }
+        let name = blood.declared_full(item, space, item.name)
+        if scope.names.bindings.contains(name) { return "Duplicate declaration: ${name}" }
+        let (ns, _) = blood.declared_ns_label(item, space, item.name)
+        let h = blood.digest("semantic.binding", std.bytes.of_str(name).view_of())
+        scope.names.bind(name, h)
+        labels.push((name, ns, h))
+    }
+    let rows: Vec<blood.resolve.Presented> = []
+    for i in 0..tree.items.len() {
+        rows.push(blood.resolve.resolve_presented_at(tree, i.to_u32(), scope.names, path)?)
+    }
+    let done = Vec.filled(rows.len(), false)
+    for _ in 0..rows.len() {
+        let i = next_ready(rows, done, scope.env) ?? return "Recursive or unresolved dependencies are unsupported"
+        done[i] = true
+        let (name, ns, h) = labels[i]
+        let item = tree.items[i]
+        let presented = rows[i]
+        scope.current = .Some(presented.presentation.clone())
+        let draft = presented.draft.clone()
+        scope.env.slot = []
+        let edges: Vec<Option<u32>> = []
+        let callees: Vec<Option<blood.FactsSig>> = []
+        for slot in draft.def.slots {
+            let idx = scope.env.defs.index_of(slot.target) ?? return "Unresolved dependency of ${name}"
+            scope.env.slot.push(idx.to_u32())
+            edges.push(.Some(idx.to_u32()))
+            callees.push(scope.facts[idx].clone())
+        }
+        let sig = blood.check.sig_of(draft.def, scope.env)?
+        let summary = Option<blood.FactsSig>.None
+        if trust is .User {
+            if !(draft.def.kind is blood.DefKind.Fn) { return "Only function declarations are supported" }
+            let (checked, sigs) = blood.check.check_subject_with_sig(
+                move draft, scope.env.clone(), .None, sig, name, path, .Some(trust), .None, .Some(pkg),
+                scope.pkgs.clone(), scope.trusts.clone(), .Some(ns.clone()), scope.spaces.clone(), item.vis,
+            )?
+            let member = blood.own.SccMemberInput { cfg: checked.cfg, env: sigs.clone(), base_callees: callees, slot_to_member: Vec.filled(edges.len(), Option<u32>.None), self_row: .None }
+            let solved = blood.own.solve_scc_sigs([member])?
+            if blood.link.plan_unit_bir(solved[0], sigs) is .None { scope.bir = false }
+            summary = .Some(solved[0].facts.sig.clone())
+        }
+        let _ = scope.env.push_instance(h, sig, edges)
+        scope.env.names.push(name.clone())
+        scope.spaces.push(.Some(ns.clone()))
+        scope.pkgs.push(pkg)
+        scope.trusts.push(trust)
+        scope.facts.push(summary)
+    }
+    ""
+}
+
+/// Zero means verified BIR for every function. One means semantic checks
+/// passed. Larger results are diagnostic byte counts, MAX on overflow.
+@export("blood_semantic")
+pub fn check(data: [u8], mut out: [u8]) -> u32 {
+    let names = blood.Names { bindings: Map.new(), by_hash: Map.new(), prelude: [] }
+    let scope = Scope { names, env: blood.Sigs.empty() }
+    try {
+        let src = std.text.from_utf8_slice(data)?
+        let tree = blood.parse(src)?
+        if tree.items.len() == 0 { return report(mut out, "Expected a function") }
+        if tree.items.len() > 128 { return report(mut out, "Expected at most 128 functions") }
+        let err = analyze(mut scope, blood.parse(stdio())?, "std/sys.blood", .Std)?
+        if err != "" { return report(mut out, err) }
+        let message = analyze(mut scope, tree, "main.blood", .User)?
+        if message != "" { return report(mut out, message) }
+        if scope.bir { 0u32 } else { 1u32 }
+    } catch {
+        std.Malformed { .. } => report(mut out, "Invalid UTF-8")
+        blood.Rejected { diags } => report(mut out, issue(diags, scope.current))
+        blood.Unsupported { feature, .. } => report(mut out, "Unsupported ${blood.feature_name(feature)} ${blood.unsupported_fix(feature)}")
+        blood.own.SccRejected { diags, .. } => report(mut out, issue(diags, scope.current))
+        blood.own.SccGap { gap, .. } => report(mut out, "Unsupported ${blood.feature_name(gap.feature)} ${blood.unsupported_fix(gap.feature)}")
+    }
+}

@@ -1,0 +1,158 @@
+.bk-terminal, .bk-monitor {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 0;
+  overflow: hidden;
+  container-type: inline-size;
+  user-select: text;
+}
+.bk-terminal {
+  background: #151c29;
+  color: #e3e8f3;
+  font: 13px/1.58 var(--mono, monospace);
+  padding: 15px 17px;
+  color-scheme: dark;
+}
+.bk-terminal [role=log] {
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.bk-terminal .bk-command, .bk-terminal form span {
+  color: #a3bcff;
+  font-weight: 600;
+}
+.bk-terminal .bk-command:not(:first-child), .bk-terminal form { margin-top: 9px }
+.bk-terminal .bk-error { color: #ffb398 }
+.bk-terminal form {
+  display: flex;
+  gap: 1ch;
+  align-items: baseline;
+  flex: none;
+}
+.bk-terminal input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: white;
+  caret-color: #aec5ff;
+  font: inherit;
+  border: 0;
+  padding: 0;
+  outline: none;
+}
+.bk-terminal form:focus-within span { color: #bfd4ff }
+.bk-examples, .bk-vt-actions { display:flex; flex-wrap:wrap; gap:5px; margin-top:9px; }
+.bk-terminal button {
+  background:#233346; color:#c1ddf1; border:1px solid #38516b; border-radius:5px;
+  font:inherit; font-size:12px; padding:4px 9px; cursor:pointer;
+}
+.bk-terminal button:enabled:hover { color:white; background:#36506b; }
+.bk-terminal button:disabled { opacity:.5; cursor:default; }
+.bk-terminal button:focus-visible { outline:2px solid #89cfff; }
+.bk-terminal:has(.bk-vt) > :is(form,[role=log]) { display:none; }
+.bk-vt { position:relative; display:flex; flex-direction:column; height:100%; min-height:0; }
+.bk-vt-display, .bk-vt-cell {
+  white-space:pre; font:13px/1.54 var(--mono); font-variant-ligatures:none;
+}
+.bk-vt-display { flex:1; min-height:0; overflow:auto; outline:none; }
+.bk-vt-display:focus-visible { outline:1px solid #548b87; outline-offset:3px; }
+.bk-vt-display > div { height:1lh; }
+.bk-vt-display [role=option] { cursor:pointer; }
+.bk-vt-display [role=option]:hover { box-shadow:inset 0 -1px #76e2c1; }
+.bk-vt-cell { position:absolute; visibility:hidden; }
+.bk-vt-actions { justify-content:flex-end; flex:none; }
+.bk-vt-actions button { min-height:32px; min-width:36px; }
+@container (max-width:450px) {
+  .bk-vt-display, .bk-vt-cell { font-size:12px; line-height:2.15; }
+  .bk-vt-actions button { min-height:40px; flex:1; }
+  .bk-examples button { padding:6px; }
+}
+.bk-monitor {
+  background: var(--paper, #faf8ef);
+  color: var(--ink, #23252a);
+  font: 13px/1.45 var(--sans, sans-serif);
+  --rule: var(--line, #dddacf);
+  --dim: var(--muted, #66645c);
+  --blue: var(--accent, #2047c5);
+}
+.bk-monitor section {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  padding: 16px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.bk-monitor strong {
+  display: block;
+  color: var(--ink, #23252a);
+  font: 600 16px/1.6 var(--mono, monospace);
+}
+.bk-monitor progress {
+  width: calc(100% - 32px);
+  margin: 0 16px 16px;
+  height: 5px;
+  flex: none;
+  accent-color: var(--blue);
+}
+.bk-ledger { flex: 1; overflow: auto; overscroll-behavior: contain }
+.bk-monitor table {
+  width: 100%;
+  white-space: nowrap;
+  text-align: right;
+  border-spacing: 0;
+  font: 12px/1.5 var(--mono, monospace);
+}
+.bk-monitor :is(th,td) { padding: 9px 8px; border-bottom: 1px solid var(--rule) }
+.bk-monitor th {
+  position: sticky;
+  top: 0;
+  background: var(--paper, #faf8ef);
+  border-top: 1px solid var(--rule);
+  font: 500 12px var(--sans, sans-serif);
+  color: var(--dim);
+}
+.bk-monitor tr > :nth-child(2) { text-align: left; font-family: var(--sans, sans-serif); font-weight: 600 }
+.bk-monitor tr > :first-child { padding-left: 16px }
+.bk-monitor tr > :last-child { padding-right: 16px; color: var(--dim); font-family: var(--sans, sans-serif) }
+.bk-monitor button {
+  cursor: pointer;
+  color: var(--blue);
+  background: transparent;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  padding: 5px 8px;
+  font: 500 12px var(--sans, sans-serif);
+  margin-left: 4px;
+}
+.bk-monitor button:hover { background: var(--blue); color: white }
+.bk-monitor footer { padding: 10px 16px; border-top: 1px solid var(--rule); color: var(--dim); font-size: 12px }
+.bk-monitor [role=status]:not(:empty) { margin-bottom: 8px; color: var(--ink, #23252a) }
+@container (max-width: 520px) {
+  .bk-monitor section { grid-template-columns: repeat(2, 1fr); gap: 4px; padding-block: 8px }
+  .bk-monitor strong { font-size: 14px }
+  .bk-monitor :is(table,tbody) { display: block }
+  .bk-monitor thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden }
+  .bk-monitor tbody tr {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 5px 9px;
+    border-top: 1px solid var(--rule);
+    padding: 9px 12px;
+  }
+  .bk-monitor tbody tr > td { border: 0; padding: 0; text-align: left }
+  .bk-monitor td:nth-child(1)::before { content: '#' }
+  .bk-monitor td:nth-child(4)::after { content: ' pages' }
+  .bk-monitor td:nth-child(5)::after { content: ' turns' }
+  .bk-monitor td:nth-child(6)::after { content: ' queued' }
+  .bk-monitor tbody tr > td:last-child { grid-column: 1 / -1; color: var(--dim) }
+  .bk-monitor button { margin: 0 6px 0 0; min-height: 32px }
+}
+@media (pointer: coarse) {
+  .bk-monitor button { min-height: 36px }
+}

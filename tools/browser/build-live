@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Rebuild only the live engine and its browser and server adapters.
+set -euo pipefail
+exec </dev/null
+export CI=1 GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GH_PROMPT_DISABLED=1
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=''
+export GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1='!gh auth git-credential'
+export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=20'
+cd "$(dirname "$0")/../.."
+root=$PWD
+mkdir -p .local/spawn
+work=$(mktemp -d "$root/.local/spawn/release.XXXXXXXX")
+trap 'timeout -k 2 25 rm -rf -- "$work"' EXIT
+timeout -k 2 8 bun --version | grep -x '1.4.5'
+cd "$work"
+source_id=6b1e316e8b0827595139509d914b1c2bdcb67f02
+sdk=8c60aa603a3e57e385b2abc7217702faf9a6cf81
+digest=007b34370ac4c6376f071da8b91fd16b6307edaed3bf1ee2a5078e5fb0653d24
+mkdir browser sdk notices
+timeout -k 2 6 git init -q --template= browser
+timeout -k 3 65 git -C browser fetch -q --no-tags --depth 1 https://github.com/alexcberk/blood-browser.git "$source_id"
+[[ $(git -C browser rev-parse FETCH_HEAD) == "$source_id" ]]
+timeout -k 2 25 git -C browser checkout -q --detach FETCH_HEAD
+if [[ -n ${UNKERNEL_ARCHIVE:-} ]]; then
+  timeout -k 2 10 cp -- "$UNKERNEL_ARCHIVE" sdk.tgz
+else
+  curl -fsSL --connect-timeout 15 --max-time 50 --proto '=https' --proto-redir '=https' \
+    "https://codeload.github.com/pithings/unkernel/tar.gz/$sdk" -o sdk.tgz
+fi
+echo "$digest  sdk.tgz" | timeout -k 2 8 shasum -a 256 -c -
+timeout -k 2 18 tar -xzf sdk.tgz --strip-components=1 -C sdk
+timeout -k 7 850 browser/experiments/port/build "$work/spawn.wasm" "$work/notices"
+timeout -k 2 14 bun "$root/tools/browser/live-assets.mjs" "$work/browser" "$work/sdk" "$work/spawn.wasm" "$work/notices"

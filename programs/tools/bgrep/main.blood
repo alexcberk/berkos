@@ -1,0 +1,25 @@
+namespace bgrep
+
+priv extern service Output {
+    fn write(data: [u8]) -> u32 = "berkos_output"
+}
+
+@export("bgrep_run")
+pub fn call(data: [u8], query: [u8]) -> u32 needs { Output } {
+    if data.len > 131072 { return 1 }
+    let pattern = std.text.from_utf8_slice(query) ?? return 1
+    let parsed = parse_engine(pattern, false) ?? return 2
+    let matcher = regex.Matcher.from_parsed(parsed, budget: .Runtime) ?? return 2
+    let out = std.bytes.Bytes.new()
+    let start: u64 = 0
+    while start < data.len {
+        let end = find_nl_in(data, start, data.len)
+        let line = data[start..crlf_text_end(data, start, end, true)]
+        if regex_line_is_match(line, matcher, .None) {
+            out.push_bytes(line)
+            out.push_byte(NL)
+        }
+        start = end + 1
+    }
+    Output.write(out.view_of())
+}

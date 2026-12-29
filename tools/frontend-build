@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+exec </dev/null
+export CI=1 GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
+export BLOOD_JOBS=2 BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0
+unset BLOOD_DB
+cd "$(dirname "$0")/.."
+root=$PWD
+mkdir -p .local/cli-front public/tools
+scratch=$(mktemp -d "$root/.local/cli-front/build.XXXXXXXX")
+trap 'timeout -k 2 15 rm -rf -- "$scratch"' EXIT
+timeout -k 2 8 blood --version | grep -E '^blood 0\.0\.25 '
+mkdir -p "$scratch/pkg/berkfront"
+if [[ -n ${BLOOD_SOURCE:-} ]]; then
+  timeout -k 2 15 cp -R "$BLOOD_SOURCE/compiler" "$scratch/"
+  timeout -k 2 10 cp -R "$BLOOD_SOURCE"/pkg/{core,verify,diff,binfmt} "$scratch/pkg/"
+else
+  archive=$root/.local/utility/blood-0.0.25.tar.gz
+  checksum=26bbe6ab2fc277aca02817b9020e592d89e1af0b32552dfbc6a0aa7e460205ca
+  echo "$checksum  $archive" | timeout -k 2 10 shasum -a 256 -c -
+  timeout -k 2 20 tar -xzf "$archive" --strip-components=1 -C "$scratch" \
+    blood-0.0.25/compiler blood-0.0.25/pkg/{core,verify,diff,binfmt}
+fi
+cp programs/cli/frontend/*.blood "$scratch/pkg/berkfront/"
+mv "$scratch/pkg/berkfront/workspace.blood" "$scratch/"
+cd "$scratch"
+export TOOL_LD=${BLOOD_WASM_LD:-$(command -v wasm-ld)}
+printf '%s\n' '#!/bin/sh' 'exec "$TOOL_LD" --max-memory=134217728 --threads=2 "$@"' > wasm-ld
+chmod +x wasm-ld
+export BLOOD_WASM_LD=$scratch/wasm-ld
+timeout -k 5 55 blood build berkfront.call --target wasm32-unknown-unknown --emit cdylib --opt s -o blood-front.wasm
+timeout -k 2 8 node --input-type=module -e '
+  import {readFileSync} from "node:fs"
+  const module = new WebAssembly.Module(readFileSync("blood-front.wasm"))
+  const imports = WebAssembly.Module.imports(module)
+  if (imports.length !== 1 || imports[0].module !== "env" ||
+      imports[0].name !== "berkos_record" || imports[0].kind !== "function")
+    throw Error("Unexpected Blood frontend imports " + JSON.stringify(imports))
+'
+install -m 644 blood-front.wasm "$root/public/tools/blood-front.wasm"
+wc -c blood-front.wasm

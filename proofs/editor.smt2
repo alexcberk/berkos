@@ -1,0 +1,85 @@
+; Mathematical bounds for replace in programs/tools/vim/main.blood.
+; Each size, offset and intermediate must fit a u64. The saved size and
+; cursor also have to round-trip through the worker's u32 state words.
+(set-logic QF_LIA)
+(define-fun fits32 ((n Int)) Bool (<= 0 n 4294967295))
+(define-fun cap () Int 65536)
+(declare-const size Int)
+(declare-const start Int)
+(declare-const end Int)
+(declare-const take Int)
+(assert (and (<= 0 start end size cap) (<= 0 take cap)))
+(define-fun kept () Int (- size (- end start)))
+(define-fun next () Int (+ kept take))
+(define-fun dest () Int (+ start take))
+(define-fun suffix () Int (- size end))
+(push)
+(assert (not (and
+ (fits32 (- end start)) (fits32 kept) (fits32 suffix)
+ (<= 0 next 131072) (<= start dest next)
+ (=> (<= next cap)
+     (and (fits32 next) (fits32 dest)
+          (= (+ dest suffix) next) (= (+ end suffix) size)
+          (<= take (- next start)))))))
+(check-sat)
+(pop)
+
+; A linewise put preflights both insertions before it changes the buffer.
+(declare-const before Bool)
+(declare-const br Int)
+(assert (or (= br 1) (= br 2)))
+(define-fun separated () Int (+ size br))
+(define-fun total () Int (+ separated take))
+(define-fun putAt () Int (ite before start (+ end br)))
+(push)
+(assert (not (and (<= 0 size separated total 131074)
+ (=> (<= total cap)
+     (and (<= 0 putAt separated cap)
+          (<= putAt (+ putAt take) total)
+          (= (+ putAt take (- separated putAt)) total)
+          (fits32 putAt))))))
+(check-sat)
+(pop)
+
+; A successful append to the prompt fits. A scalar is one to four UTF-8 bytes.
+(declare-const used Int)
+(declare-const scalar Int)
+(assert (and (<= 0 used 256) (<= 1 scalar 4)))
+(define-fun appended () Int (+ used scalar))
+(assert (not (and (< used appended) (fits32 appended)
+ (= (<= appended 256) (<= scalar (- 256 used))))))
+(check-sat)
+
+(reset)
+; Home revisions are exact integers. Each operation is one IndexedDB
+; transaction. Zero is the absence marker. No delete/recreate between saves.
+(set-logic QF_LIA)
+(define-fun advance ((old Int) (now Int)) Int (ite (> now old) now (+ old 1)))
+(declare-const prev Int)
+(declare-const now Int)
+(declare-const observed Int)
+(assert (and (>= prev 0) (>= observed 0)))
+(define-fun after () Int (advance prev now))
+(push)
+; Two editors with the same observed revision cannot both replace the
+; record. A write-copy request uses revision zero even for a nonempty draft.
+(assert (= observed prev))
+(assert (or (<= after prev) (= after observed) (= after 0)))
+(check-sat)
+(pop)
+
+; Compare the two revisions again at install time. Competing writes to
+; either name may advance its revision even if the clock goes backwards.
+(declare-const src Int)
+(declare-const srcTime Int)
+(declare-const editSource Bool)
+(declare-const writeOutput Bool)
+(declare-const sameSourceImage Bool)
+(assert (> src 0))
+(define-fun inputNow () Int (ite editSource (advance src srcTime) src))
+(define-fun outputNow () Int (ite writeOutput after prev))
+(define-fun install () Bool (and (= inputNow src) (= outputNow prev)
+                                 (or (= outputNow 0) sameSourceImage)))
+(assert (not (= install (and (not editSource) (not writeOutput)
+                             (or (= prev 0) sameSourceImage)))))
+(check-sat)

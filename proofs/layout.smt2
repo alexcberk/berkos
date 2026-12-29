@@ -1,0 +1,18 @@
+; Slot offsets are words. The arena uses 64-bit slice indices.
+(set-logic QF_BV)
+(define-sort W () (_ BitVec 32))
+(define-sort A () (_ BitVec 64))
+(define-fun index ((p W)) W (bvurem p (_ bv32 32)))
+(define-fun addr ((p W) (f A)) A
+ (bvadd (_ bv16 64) (bvmul ((_ zero_extend 32) (index p)) (_ bv24 64)) f))
+(declare-const p W)
+(declare-const q W)
+(declare-const f A)
+(declare-const g A)
+(assert (bvult f (_ bv24 64)))
+(assert (bvult g (_ bv24 64)))
+(assert (not (and (bvuge (addr p f) (_ bv16 64))
+                  (bvult (addr p f) (_ bv784 64))
+                  (= (= (addr p f) (addr q g))
+                     (and (= (index p) (index q)) (= f g))))))
+(check-sat)

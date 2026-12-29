@@ -1,0 +1,67 @@
+namespace berkfront
+
+priv extern service Records {
+    fn write(lo: u32, hi: u32, kind: [u8], name: [u8]) -> u32 = "berkos_record"
+}
+
+priv fn label(kind: blood.SurfaceItemKind) -> str {
+    match kind {
+        .Fn | .Sig => "fn"
+        .Struct => "struct"
+        .Enum => "enum"
+        .Const => "const"
+        .Test => "test"
+        .Trait => "trait"
+        .Service => "service"
+        .Layer => "layer"
+        .LayerLet => "let"
+        .Bundle => "bundle"
+        .Impl | .DerivedImpl => "impl"
+        .Alias => "type"
+        .Cleanup => "defer"
+    }
+}
+
+@export("blood_front_run")
+pub fn call(data: [u8], target: u32) -> u32 needs { Records } {
+    if data.len > 65536 { return 2 }
+    let src = std.text.from_utf8_slice(data) ?? return 2
+    try {
+        let tree = blood.parse(src)?
+        if target == 1 {
+            lower(tree, src)
+            return 0
+        }
+        if tree.ns_span is .Some(span) {
+            Records.write(span.lo, span.hi, b"namespace", tree.ns)
+        }
+        for scope in tree.scopes {
+            Records.write(scope.span.lo, scope.span.hi, b"namespace", scope.ns)
+        }
+        for item in tree.items {
+            let kind = label(item.kind)
+            // Implementations have no declared name. Show the two types from their header.
+            match item.kind {
+                .Impl { trait_ty, for_ty, .. } | .DerivedImpl { trait_ty, for_ty, .. } => {
+                    let lo = tree.types[trait_ty.index()].span.lo.to_u64()
+                    let hi = tree.types[for_ty.index()].span.hi.to_u64()
+                    Records.write(item.span.lo, item.span.hi, kind, data[lo..hi])
+                }
+                _ => Records.write(item.span.lo, item.span.hi, kind, item.name)
+            }
+        }
+        0u32
+    } catch {
+        blood.Rejected { diags } => {
+            for d in diags {
+                let at = blood.parse_offset(d)
+                for arg in d.args {
+                    if arg is blood.DiagArg.Word { text } {
+                        Records.write(at, at, b"error", text)
+                    }
+                }
+            }
+            1u32
+        }
+    }
+}

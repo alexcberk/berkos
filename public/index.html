@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#f5f3ea">
+  <meta name="description" content="Alex C. Berk — Software engineer">
+  <meta name="author" content="Alex C. Berk">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Alex C. Berk — BerkOS">
+  <meta property="og:description" content="Alex C. Berk — Software engineer">
+  <link rel="canonical" href="https://alexcberk.com/">
+  <meta property="og:url" content="https://alexcberk.com/">
+  <meta property="og:image" content="https://alexcberk.com/v23/assets/desktop.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="670">
+  <meta property="og:image:alt" content="Alex C. Berk, software engineer, in the BerkOS Welcome window.">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>Alex C. Berk — BerkOS</title>
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="/v23/assets/coast.webp" as="image" fetchpriority="high">
+  <link rel="preload" href="/v23/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/v23/assets/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/v23/desktop.css">
+  <link rel="stylesheet" href="/v23/apps/switchblade.css">
+  <link rel="stylesheet" href="/v23/apps/welcome.css">
+  <link rel="stylesheet" href="/v23/apps/collection.css">
+  <link rel="stylesheet" href="/v23/apps/browser.css">
+  <link rel="stylesheet" href="/v23/apps/terminal.css">
+  <link rel="stylesheet" href="/v23/apps/vim.css">
+  <link rel="stylesheet" href="/v23/apps/files.css">
+  <script type="module" src="/v23/desktop.js"></script>
+</head>
+<body>
+  <div id="boot">
+    <img src="/assets/mark.svg" width="46" height="46" alt="">
+    <strong>BerkOS</strong>
+    <span role="status"></span>
+    <noscript>Enable JavaScript to boot BerkOS.</noscript>
+    <a href="mailto:alex@alexcberk.com">Contact Alex ↗</a>
+  </div>
+  <div id="desktop" hidden>
+    <header id="menubar" aria-label="Desktop controls">
+      <button id="system" class="brand"><svg viewBox="0 0 32 29" width="22" height="21" aria-hidden="true"><path fill="currentColor" d="M15 0 2 20h13zm3 3v17h11zM0 22h32l-5 6H5z"/></svg>BerkOS</button>
+      <button id="explore">Explore</button>
+      <button id="window-menu">Window</button>
+      <button id="help">Help</button>
+      <span class="spacer"></span>
+      <button id="search" aria-label="Switchblade — Search apps, files and commands" title="Switchblade (⌘ K or /)">
+        <img src="/v23/assets/switchblade.png" alt="" width="21" height="21">
+        <span>Switchblade</span>
+      </button>
+      <button id="preferences" aria-label="Desktop settings" title="Desktop settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" rx="3" width="20" height="6"/><rect x="2" y="15" rx="3" width="20" height="6"/><circle cx="6" cy="6" r="1"/><circle cx="18" cy="18" r="1"/></svg>
+      </button>
+      <button id="clock" title="Charleston, South Carolina"></button>
+    </header>
+    <main id="workspace" aria-label="BerkOS desktop">
+      <nav id="shortcuts" aria-label="Explore Alex’s work"></nav>
+      <div id="snap" hidden></div>
+    </main>
+    <nav id="dock" aria-label="Applications"></nav>
+    <div id="popup" popover="auto"></div>
+    <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+    <div id="notice" role="status"></div>
+  </div>
+</body>
+</html>

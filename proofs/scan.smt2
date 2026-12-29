@@ -1,0 +1,25 @@
+; Cursor c denotes the first index to probe. Probe offsets 0..31 in order.
+(set-logic QF_BV)
+(define-sort W () (_ BitVec 32))
+(define-fun size () W (_ bv32 32))
+(define-fun offset ((k W)) Bool (bvult k size))
+(define-fun at ((c W) (k W)) W (bvurem (bvadd c k) size))
+(define-fun distance ((c W) (t W)) W
+ (ite (bvuge t c) (bvsub t c) (bvsub (bvadd t size) c)))
+(declare-const c W)
+(declare-const t W)
+(declare-const k W)
+(assert (bvult c size))
+(assert (bvult t size))
+(assert (offset k))
+(define-fun d () W (distance c t))
+(define-fun chosen () W (at c k))
+(define-fun next () W (at chosen #x00000001))
+; Every target has exactly one visit. If continuously eligible, a
+; first-eligible scan must choose at k <= d. Each miss reduces distance.
+(assert (not (and (bvult chosen size) (bvult next size) (offset d)
+                  (= (= chosen t) (= k d))
+                  (=> (bvult k d)
+                      (and (bvult (distance next t) d)
+                           (= (distance next t) (bvsub d (bvadd k #x00000001))))))))
+(check-sat)

@@ -1,0 +1,10 @@
+Package {
+    name: "bmd"
+    entry: "bmd.call"
+    caps: []
+    ffi: Ffi {
+        symbols: ["bmd_run", "berkos_output"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+    deps: [Dep { name: "md" }]
+}

@@ -1,0 +1,205 @@
+namespace shell
+
+priv const BASE: u64 = 1024
+priv const SIZE: u64 = 5120
+priv const DISPATCH: u8 = 1
+priv const PRINT: u8 = 2
+priv const ERROR: u8 = 3
+priv const NUMBER: u8 = 4
+
+priv fn space(c: u8) -> bool { c == 32 || (c >= 9 && c <= 13) }
+
+/// The first KiB holds a result tag and a zero-terminated label or message.
+priv fn reply(mut mem: [u8], tag: u8, message: [u8]) -> f64 {
+    mem[0] = tag
+    for i: u64 in 0..message.len { mem[i+1] = message[i] }
+    mem[message.len+1] = 0
+    0.0
+}
+
+priv fn resolve(mut mem: [u8], end: u64) -> f64 {
+    let word = mem[BASE..end]
+    if word.eq("help") || word.eq("?") || word.eq("man") {
+        return reply(mut mem, PRINT, "Files   pwd   ls [path]   cd path   cat file   write file text   find query   df\nCode    blood   blood run hello.blood   ./hello   vim file\nTools   tools   sql [query]   bgrep pattern [file]   bjq filter [file]   bmd file   vt\nSystem  switchblade [query]   ps   top   kill pid   open app   whoami   uname   date\nShell   echo text   history   clear   help   about   readme   exit\nMath    calc 12.5 * 4 - 3 / 2   (+ - * /, multiplication and division first)\nText    wc [-w|-m|-c] text   (words, Unicode characters or UTF-8 bytes)\nAliases dir = ls   type = cat   run = open   cls = clear   quit = exit   ? = help   = for calc")
+    }
+    if word.eq("dir") { return reply(mut mem, DISPATCH, "ls") }
+    if word.eq("type") { return reply(mut mem, DISPATCH, "cat") }
+    if word.eq("vi") { return reply(mut mem, DISPATCH, "vim") }
+    if word.eq("run") { return reply(mut mem, DISPATCH, "open") }
+    if word.eq("cls") { return reply(mut mem, DISPATCH, "clear") }
+    if word.eq("quit") { return reply(mut mem, DISPATCH, "exit") }
+    if word.eq("switchblade") || word.eq("ps") || word.eq("ls") || word.eq("pwd") || word.eq("cd") ||
+       word.eq("cat") || word.eq("write") || word.eq("open") || word.eq("find") ||
+       word.eq("kill") || word.eq("clear") || word.eq("whoami") || word.eq("uname") ||
+       word.eq("date") || word.eq("echo") || word.eq("about") || word.eq("exit") ||
+       word.eq("top") || word.eq("df") || word.eq("history") || word.eq("readme") ||
+       word.eq("bgrep") || word.eq("bjq") || word.eq("bmd") || word.eq("vt") ||
+       word.eq("tools") || word.eq("save") || word.eq("blood") || word.eq("vim") {
+        mem[0] = DISPATCH
+        for i: u64 in BASE..end { mem[i-BASE+1] = mem[i] }
+        mem[end-BASE+1] = 0
+        return 0.0
+    }
+    reply(mut mem, ERROR, "Unknown command. Type help for a list.")
+}
+
+priv fn skip(mem: [u8], start: u64, end: u64) -> u64 {
+    let i = start
+    while i < end && space(mem[i]) { i += 1 }
+    i
+}
+
+/// Keep the current product separate until an additive operator ends it.
+priv fn calculate(mut mem: [u8], start: u64, end: u64) -> f64 {
+    let i = start
+    let total: f64 = 0.0
+    let term: f64 = 0.0
+    let op: u8 = 43
+    loop {
+        i = skip(mem, i, end)
+        let negative = i < end && mem[i] == 45
+        if negative || (i < end && mem[i] == 43) { i = skip(mem, i+1, end) }
+        let value: f64 = 0.0
+        let scale: f64 = 1.0
+        let decimal = false
+        let digits: u64 = 0
+        while i < end {
+            let c = mem[i]
+            if c == 46 && !decimal {
+                decimal = true
+            } else if c >= 48 && c <= 57 {
+                digits += 1
+                if digits > 15 { return reply(mut mem, PRINT, "calc: limit each number to 15 digits") }
+                value = value * 10.0 + (c-48).to_f64()
+                if decimal { scale *= 10.0 }
+            } else { break }
+            i += 1
+        }
+        if digits == 0 { return reply(mut mem, PRINT, "calc: expected a number, e.g. calc 2 + 3 * 4") }
+        value /= scale
+        if negative { value = -value }
+        if op == 42 { term *= value }
+        else if op == 47 {
+            if value == 0.0 { return reply(mut mem, PRINT, "calc: division by zero") }
+            term /= value
+        } else {
+            total += term
+            term = value
+            if op == 45 { term = -term }
+        }
+        i = skip(mem, i, end)
+        if i == end {
+            mem[0] = NUMBER
+            return total + term
+        }
+        op = mem[i]
+        if op != 43 && op != 45 && op != 42 && op != 47 {
+            return reply(mut mem, PRINT, "calc: expected +, -, * or /")
+        }
+        i += 1
+    }
+}
+
+/// Compact operands into the old command space. Removing the command leaves
+/// room for a zero terminator even when the last byte belongs to an operand.
+priv fn operands(mut mem: [u8], start: u64, end: u64) -> f64 {
+    let i = skip(mem, start, end)
+    let out = BASE
+    while i < end {
+        let quote: u8 = 0
+        if mem[i] == 34 || mem[i] == 39 {
+            quote = mem[i]
+            i += 1
+        }
+        while i < end {
+            let c = mem[i]
+            if quote == 0 && space(c) { break }
+            if c == quote {
+                quote = 0
+                i += 1
+                if i < end && !space(mem[i]) { return reply(mut mem, ERROR, "Expected a space after the closing quote.") }
+                break
+            }
+            mem[out] = c
+            out += 1
+            i += 1
+        }
+        if quote != 0 { return reply(mut mem, ERROR, "Missing closing quote.") }
+        mem[out] = 0
+        out += 1
+        i = skip(mem, i, end)
+    }
+    (out-BASE).to_f64()
+}
+
+/// Count the text as echo would display it, joining operands with one space.
+/// The host supplies valid UTF-8, so each non-continuation byte starts a scalar.
+priv fn count_text(mut mem: [u8], start: u64, end: u64) -> f64 {
+    let length = operands(mut mem, start, end)
+    if mem[0] == ERROR { return 0.0 }
+    let stop = BASE + length.to_u64()
+    let at = BASE
+    let mode: u8 = 119
+    if length >= 3.0 && mem[BASE] == 45 && mem[BASE+2] == 0 {
+        mode = mem[BASE+1]
+        at += 3
+    }
+    if at == stop || (mode != 119 && mode != 109 && mode != 99) {
+        return reply(mut mem, PRINT, "Usage: wc [-w|-m|-c] text")
+    }
+    let count: u64 = 0
+    let inside = false
+    for i: u64 in at..(stop-1) {
+        let c = mem[i]
+        if mode == 99 || (mode == 109 && (c < 128 || c >= 192)) {
+            count += 1
+        } else if mode == 119 {
+            let separated = c == 0 || space(c)
+            if !inside && !separated { count += 1 }
+            inside = !separated
+        }
+    }
+    mem[0] = NUMBER
+    count.to_f64()
+}
+
+@export("shell_parse")
+pub fn parse(mut mem: [u8], n: u32) -> f64 {
+    if mem.len != SIZE || n > 4096 { return 0.0 }
+    let end = BASE + n.to_u64()
+    for j: u64 in BASE..end {
+        if mem[j] == 0 { return reply(mut mem, ERROR, "NUL is not allowed.") }
+    }
+    let i = skip(mem, BASE, end)
+    if i == end { return reply(mut mem, PRINT, "") }
+    // Keep the exact filename, including case, when invoking a home program.
+    if mem[i] == 47 || (i+1 < end && mem[i] == 46 && mem[i+1] == 47) {
+        let _ = reply(mut mem, DISPATCH, "exec")
+        return operands(mut mem, i, end)
+    }
+    let out = BASE
+    while i < end && !space(mem[i]) {
+        let c = mem[i]
+        if c >= 65 && c <= 90 { c += 32 }
+        mem[out] = c
+        out += 1
+        i += 1
+    }
+    if mem[BASE..out].eq("calc") || mem[BASE..out].eq("=") {
+        return calculate(mut mem, i, end)
+    }
+    if mem[BASE..out].eq("wc") { return count_text(mut mem, i, end) }
+    // SQL owns its quoting and whitespace. Keep the complete statement.
+    if mem[BASE..out].eq("sql") || mem[BASE..out].eq("bsqlite") {
+        let _ = reply(mut mem, DISPATCH, "bsqlite")
+        let start = skip(mem, i, end)
+        if start == end { return 0.0 }
+        let length = end - start
+        for j: u64 in 0..length { mem[BASE+j] = mem[start+j] }
+        mem[BASE+length] = 0
+        return (length+1).to_f64()
+    }
+    let _ = resolve(mut mem, out)
+    if mem[0] != DISPATCH { return 0.0 }
+    operands(mut mem, i, end)
+}

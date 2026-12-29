@@ -1,0 +1,96 @@
+.bk-terminal:has(.bk-vim) > :is(form,[role=log],.bk-examples) { display:none }
+.bk-vim {
+  display:flex;
+  flex-direction:column;
+  height:100%;
+  min-height:0;
+  --highlight:#a3bcff;
+}
+.bk-vim[data-mode=insert] { --highlight:#76e2c1 }
+.bk-vim[data-mode=command] { --highlight:#ffd394 }
+.bk-vim-display, .bk-vim-help {
+  flex:1;
+  min-height:0;
+  overflow:auto;
+  scrollbar-width:thin;
+  overscroll-behavior:contain;
+}
+.bk-vim-display {
+  white-space:pre;
+  tab-size:4;
+  font-variant-ligatures:none;
+  cursor:text;
+  padding:2px 1ch 2px 1px;
+}
+.bk-vim-cursor {
+  position:relative;
+  background:var(--highlight);
+  color:#151c29;
+  outline:1px solid var(--highlight);
+}
+.bk-vim[data-mode=insert] .bk-vim-cursor {
+  color:inherit;
+  background:transparent;
+  outline:none;
+  box-shadow:inset 2px 0 var(--highlight);
+}
+.bk-vim-display:not(:focus-within) .bk-vim-cursor {
+  background:transparent;
+  color:inherit;
+  outline:1px solid #8190ac;
+  box-shadow:none;
+}
+.bk-terminal .bk-vim-cursor input {
+  position:absolute;
+  left:0;
+  top:0;
+  width:1px;
+  height:1em;
+  font-size:16px;
+  opacity:0;
+  pointer-events:none;
+}
+.bk-vim-bar {
+  display:flex;
+  align-items:center;
+  gap:1ch;
+  background:#233346;
+  padding-right:1ch;
+  margin-top:6px;
+  font-size:12px;
+}
+.bk-vim-bar strong { color:#151c29; background:var(--highlight); padding:2px 1ch }
+.bk-vim-name { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.bk-vim-status {
+  min-height:1lh;
+  padding-block:3px;
+  color:#ffd394;
+  overflow-wrap:anywhere;
+  max-height:3lh;
+  overflow:auto;
+}
+.bk-vim[data-mode=command] .bk-vim-status {
+  color:white;
+  white-space:pre;
+  scrollbar-width:none;
+}
+.bk-vim[data-mode=command] .bk-vim-status::after { content:' '; background:var(--highlight) }
+.bk-vim-actions { display:flex; gap:5px; flex-wrap:wrap }
+.bk-vim-actions button { min-width:36px; min-height:32px }
+.bk-vim-actions button:nth-child(7) { margin-left:auto }
+.bk-vim-help:focus-visible { outline:1px solid var(--highlight); outline-offset:-1px }
+.bk-vim-help { padding:6px 1ch }
+.bk-vim-help dl { display:grid; grid-template-columns:auto 1fr; gap:4px 2ch; margin:6px 0 }
+.bk-vim-help dt { color:#76e2c1; white-space:pre }
+.bk-vim-help dd { margin:0 }
+@container (max-width:560px) {
+  .bk-vim-display { white-space:break-spaces; word-break:break-all }
+  .bk-vim-actions { display:grid; grid-template-columns:1fr minmax(56px,1.3fr) repeat(4,1fr) }
+  .bk-vim-actions button { min-width:0; padding-inline:3px; min-height:38px }
+  .bk-vim-actions button:nth-child(n+7) { grid-column:span 2; margin:0 }
+  .bk-vim-help dl { gap:6px 1ch }
+  .bk-vim-help dt { white-space:normal }
+}
+@media (pointer:coarse) {
+  .bk-vim-actions button { min-height:40px }
+}

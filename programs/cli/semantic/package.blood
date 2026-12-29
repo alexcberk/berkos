@@ -1,0 +1,8 @@
+Package {
+    name: "semantic"
+    src: "."
+    entry: "semantic.check"
+    deps: [Dep { name: "blood", caps: [.Net] }]
+    caps: [.Net]
+    ffi: Ffi { symbols: ["blood_semantic"] }
+}

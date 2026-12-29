@@ -1,0 +1,10 @@
+Package {
+    name: "berkvt"
+    entry: "berkvt.call"
+    caps: [.Env]
+    deps: [Dep { name: "terminal", caps: [.Env] }, Dep { name: "vt" }]
+    ffi: Ffi {
+        symbols: ["vt_render", "vt_run"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}

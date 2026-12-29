@@ -1,0 +1,7 @@
+Package {
+    name: "handoff"
+    src: "."
+    entry: "handoff.playback"
+    caps: []
+    ffi: Ffi { symbols: ["handoff_step"] }
+}

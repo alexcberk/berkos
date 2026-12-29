@@ -1,0 +1,7 @@
+Package {
+    name: "desktop"
+    src: "."
+    entry: "desktop.window"
+    caps: []
+    ffi: Ffi { symbols: ["window_call"] }
+}

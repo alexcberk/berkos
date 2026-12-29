@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Build against the same pinned Blood sources as tools/build-utilities.
+set -euo pipefail
+exec </dev/null
+export CI=1 BLOOD_JOBS=2 BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0
+unset BLOOD_DB
+cd "$(dirname "$0")/../.."
+root=$PWD
+mkdir -p .local/cli-semantic
+work=$(mktemp -d "$root/.local/cli-semantic/build.XXXXXXXX")
+trap 'timeout -k 2 12 rm -rf -- "$work"' EXIT
+timeout -k 2 8 blood --version | grep -E '^blood 0\.0\.25 '
+archive=$root/.local/utility/blood-0.0.25.tar.gz
+checksum=26bbe6ab2fc277aca02817b9020e592d89e1af0b32552dfbc6a0aa7e460205ca
+echo "$checksum  $archive" | timeout -k 2 10 shasum -a 256 -c -
+timeout -k 2 25 tar -xzf "$archive" --strip-components=1 -C "$work" \
+  blood-0.0.25/{compiler,std,pkg/{core,verify,diff,binfmt}}
+timeout -k 2 5 cp -R programs/cli/semantic "$work/semantic"
+mv "$work/semantic/workspace.blood" "$work/"
+export TOOL_LD=${BLOOD_WASM_LD:-$(command -v wasm-ld)}
+export BLOOD_WASM_LD="$root/tools/cli/semantic-ld"
+cd "$work"
+timeout -k 2 5 node "$root/tools/cli/semantic.mjs"
+timeout -k 5 150 blood build semantic.check --target wasm32-unknown-unknown --emit cdylib --opt s -o semantic.wasm
+timeout -k 2 8 node --input-type=module -e '
+  import {readFileSync} from "node:fs"
+  const module = new WebAssembly.Module(readFileSync("semantic.wasm"))
+  if (WebAssembly.Module.imports(module).length) throw Error("Unexpected host dependencies")
+  if (typeof new WebAssembly.Instance(module).exports.blood_semantic !== "function")
+    throw Error("Missing Blood checker")
+'
+install -m 644 semantic.wasm "$root/public/tools/blood-semantic.wasm"

@@ -1,0 +1,27 @@
+.local/
+.DS_Store
+node_modules/
+*.tmp
+.env*
+target/
+vendor/
+out/
+
+# Machine credentials, local sessions and build byproducts
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+*.har
+*.log
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+*.bundle
+.cloudflared/
+.wrangler/
+credentials.json
+cookies.txt
+storageState.json

@@ -1,0 +1,4 @@
+Workspace {
+    members: ["bjq", "pkg/regex", "pkg/verify"]
+    toolchain: "0.0.25"
+}

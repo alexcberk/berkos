@@ -1,0 +1,32 @@
+/// A teaching illustration for the case study, with invented times.
+/// The three words hold position, first contact with South and link state.
+namespace handoff
+
+priv const NORTH: u32 = 1
+priv const BOTH_NORTH: u32 = 3
+priv const BOTH_SOUTH: u32 = 7
+priv const SOUTH: u32 = 6
+
+@export("handoff_step")
+pub fn playback(mut state: [u32], op: u32, delayed: u32) -> u32 {
+    if state.len != 3 { return 0 }
+    if op == 0 {
+        state[0] = 0
+        state[1] = if delayed == 0 { 47 } else { 65 }
+        state[2] = NORTH
+        return NORTH
+    }
+    if op != 1 || state[2] == 0 { return 0 }
+    if state[0] < 100 { state[0] += 1 }
+    let tick = state[0]
+    let contact = state[1]
+    let previous = state[2]
+    if previous == NORTH && tick >= contact {
+        state[2] = BOTH_NORTH
+    } else if previous == BOTH_NORTH && tick >= contact + 6 {
+        state[2] = BOTH_SOUTH
+    } else if previous == BOTH_SOUTH && tick >= contact + 12 {
+        state[2] = SOUTH
+    }
+    state[2]
+}

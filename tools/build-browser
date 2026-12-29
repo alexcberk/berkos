@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Build the upstream page engine in a disposable workspace, with no CLI daemon.
+set -euo pipefail
+exec </dev/null
+export CI=1 GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=''
+export GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1='!gh auth git-credential'
+export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=20'
+export BLOOD_JOBS=${BLOOD_JOBS:-5} BINARYEN_CORES=${BINARYEN_CORES:-3}
+export BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0
+unset BLOOD_DB
+cd "$(dirname "$0")/.."
+root=$PWD
+cache=$root/.local/browser
+mkdir -p "$cache"
+source_id=a14972a33970b607dfe22ae0657918fe6bc9c643
+digest=1aea3a07ee2d95ef5e83ea8ffa7bc0ca64c96b98322d036dfe2c55acd2d84452
+archive=$cache/browser-$source_id.tar.gz
+build=$(mktemp -d "$cache/build.XXXXXXXX")
+trap 'timeout -k 2 18 rm -rf -- "$build"' EXIT
+
+timeout -k 2 8 blood --version | grep -E '^blood 0\.0\.25 '
+timeout -k 2 8 wasm-opt --version | grep -E 'version 134( |$)'
+check_source() { echo "$digest  $1" | timeout -k 2 8 shasum -a 256 -c -; }
+if [[ ! -f $archive ]]; then
+  curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 45 \
+    "https://codeload.github.com/context-dot-dev/blood-browser/tar.gz/$source_id" -o "$build/source.tar.gz"
+  check_source "$build/source.tar.gz"
+  mv "$build/source.tar.gz" "$archive"
+fi
+check_source "$archive"
+cd "$build"
+timeout -k 2 20 tar -xzf "$archive" --strip-components=1
+timeout -k 6 485 bash "$root/tools/browser/compile" "$root/tools/browser" "$root/programs/browser" "$cache"
+cp browser.wasm tests/corpus/assets/web.ttf "$root/public/guest/"
+shasum -a 256 browser.wasm tests/corpus/assets/web.ttf

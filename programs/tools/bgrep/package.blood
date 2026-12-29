@@ -1,0 +1,10 @@
+Package {
+    name: "bgrep"
+    entry: "bgrep.call"
+    caps: []
+    ffi: Ffi {
+        symbols: ["bgrep_run", "berkos_output"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+    deps: [Dep { name: "regex" }]
+}

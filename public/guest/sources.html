@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BerkOS sources and credits</title>
+<style>
+:root { color-scheme: light dark; font: 110%/1.6 system-ui, sans-serif }
+body { max-width: 44rem; margin: 3rem auto; padding: 0 1.2rem; overflow-wrap: anywhere }
+h1,h2 { line-height: 1.2; letter-spacing: -.025em }
+h2 { margin-top: 2rem; border-top: 1px solid; padding-top: 1rem }
+a { text-underline-offset: .18em }
+a:focus-visible { outline: 3px solid; outline-offset: 3px }
+</style>
+</head>
+<body>
+<main>
+<h1>BerkOS sources and credits</h1>
+<p><a href="https://github.com/alexcberk/berkos-source">BerkOS source</a> · <a href="https://github.com/alexcberk/blood-browser">Blood Browser fork</a> · <a href="/credits">Open desktop credits</a></p>
+<p>Thanks to the open-source contributors who made this desktop possible.</p>
+
+<h2 id="switchblade">Switchblade 0.1.4</h2>
+<p>© 2026 Anomaly. The launcher uses <a href="https://anoma.ly/switchblade">Switchblade</a> for fuzzy search, launch ranking, calculations, unit and time conversions, and color parsing. Its icon and <a href="https://github.com/anomalyco/switchblade/tree/2cd7926839a9ab99623f10ce395c1d8470f73abb">source</a> are distributed under the <a href="credits/Switchblade-MIT.txt">MIT license</a>.</p>
+<p>The BerkOS port uses the <a href="https://github.com/anomalyco/blood/tree/v0.0.26">Blood 0.0.26</a> toolchain and standard library. See the <a href="credits/Blood-MIT.txt">Blood license</a>, <a href="credits/Switchblade-Blood-notices.txt">library notices</a> and <a href="credits/Live-Blood-Unicode.txt">Unicode license</a>.</p>
+
+<h2 id="browser">Blood Browser 0.1.12</h2>
+<p>BerkOS runs Blood Browser in WebAssembly. The engine requests pages and resources, follows redirects, runs scripts and paints the window. For ordinary pages the BerkOS server handles TLS, so it can see the requested URL and response. Avoid passwords and private links.</p>
+<p>The <a href="https://github.com/alexcberk/blood-browser/tree/berkos/ports/berkos">BerkOS port and build instructions</a> include the HTTP transport and its <a href="https://github.com/alexcberk/blood-browser/blob/berkos/ports/berkos/transport/ipaddr.LICENSE">ipaddr.js license</a>. The transport supports anonymous GET and HEAD requests on standard web ports. Some sites require login, block automated traffic or use features this port lacks.</p>
+
+<p>© 2026 Context.dev and Blood Browser contributors.
+<a href="credits/Browser-MIT.txt">MIT license</a> ·
+<a href="https://github.com/context-dot-dev/blood-browser/tree/a14972a33970b607dfe22ae0657918fe6bc9c643">Upstream source</a></p>
+<ul>
+<li><a href="credits/Engine-notices.txt">Engine notices</a> cover math routines, web standards, WebGL and AV1 tables.</li>
+<li><a href="credits/UNICODE-LICENSE.txt">Unicode License V3 and dictionary notices</a> cover character, language and calendar data.</li>
+<li>The fallback font is a renamed subset of Liberation Sans under the <a href="credits/OFL.txt">SIL Open Font License 1.1</a>.</li>
+<li>LabWeb is a Latin subset of Lato by Łukasz Dziedzic. See the <a href="credits/Lato-OFL.txt">Lato copyright and SIL Open Font License 1.1</a>.</li>
+</ul>
+
+<h2 id="blood">Blood language and libraries</h2>
+<p>© 2026 Anomaly. The <a href="credits/Blood-MIT.txt">MIT license</a> covers Blood’s standard library and packages and the cryptography adapted for Blood Browser.
+See the <a href="credits/Blood-notices.txt">third-party notices</a> and the <a href="https://github.com/anomalyco/blood/tree/427981f4d5a53da52eaa1f70b75170bd23c2de46">Blood 0.0.25 source used in this port</a>.</p>
+<p>Files, Notes and Terminal run seven tools locally, each in its own worker.</p>
+<ul>
+<li><a href="https://github.com/anomalyco/blood/tree/v0.0.25/pkg/bsqlite">bsqlite</a> reads the project catalog and local SQLite snapshots.</li>
+<li><a href="https://github.com/anomalyco/blood/tree/v0.0.25/apps/bjq">bjq</a> filters JSON. <a href="https://github.com/anomalyco/blood/tree/v0.0.25/apps/bgrep">bgrep</a> searches text with regular expressions.</li>
+<li><a href="https://github.com/anomalyco/blood/tree/v0.0.25/apps/bmd">bmd</a> and the Markdown package render previews in Notes.</li>
+<li>The <a href="https://github.com/anomalyco/blood/tree/v0.0.25/pkg/terminal">terminal</a> and <a href="https://github.com/anomalyco/blood/tree/v0.0.25/pkg/vt">vt</a> packages draw the process list. Blood’s notices include the Ghostty and notcurses attributions.</li>
+<li>The <a href="https://github.com/anomalyco/blood/tree/427981f4d5a53da52eaa1f70b75170bd23c2de46/compiler">Blood compiler</a> supplies the parser and single-file type and ownership checks. The guide comes from the Blood 0.0.25 CLI. BerkOS compiles a subset of the language to WebAssembly. Type <code>blood help</code> in Terminal for the supported commands.</li>
+<li>Vim in BerkOS is a small, original editor written in Blood. It implements a selection of Vim commands. Open <code>vim hello.blood</code> and choose Keys for a reference.</li>
+</ul>
+<p>The compiler and guide are covered by the Anomaly MIT license above. The compiler also uses data under the <a href="credits/UNICODE-LICENSE.txt">Unicode License V3</a>. Your home files and executables stay in this browser’s local storage.</p>
+
+<h2>Live Spawn games and unkernel</h2>
+<p>Play opens the original Spawn page. A <a href="https://github.com/alexcberk/blood-browser/tree/live-spawn/experiments/port">second build of Blood Browser</a> handles TLS and secure WebSockets. The BerkOS relay sees network destinations and forwards encrypted traffic. The host browser supplies WebGPU and connects directly to Spawn’s WebTransport servers. Live play requires these features and WebAssembly JSPI in a worker.</p>
+<p>This build uses Blood Browser 0.1.12 and <a href="https://github.com/anomalyco/blood/tree/37743b769c9addf5c6ed0357caede6d6e8979992">Blood 0.0.21</a> under the MIT licenses above. See the <a href="credits/Live-engine-notices.txt">browser notices</a>, <a href="credits/Live-Blood-notices.txt">library notices</a> and <a href="credits/Live-Blood-Unicode.txt">Unicode notices</a>. The network adapters include three modules from <a href="https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/js">unkernel</a> under its <a href="credits/unkernel-MIT.txt">MIT license</a>.</p>
+<h2>Local editions</h2>
+<p>Choose Play local edition on a project page to open a separate web edition hosted here. These games have local controls and no Spawn account, online matchmaking or cloud saves.</p>
+<p>Saber Budokai’s characters use a CC0 MakeHuman base. Unwrapped uses Grandstander glyphs under the <a href="/play/unwrapped/Grandstander-OFL.txt">SIL Open Font License</a>.</p>
+<h2>Desktop typefaces</h2>
+<p>The desktop uses <a href="../assets/fonts/inter.txt">Inter</a>, <a href="../assets/fonts/instrument-serif.txt">Instrument Serif</a>, <a href="../assets/fonts/spline-sans-mono.txt">Spline Sans Mono</a> and <a href="../assets/fonts/caveat.txt">Caveat</a>. Each name links to the authors’ copyright and SIL Open Font License 1.1.</p>
+<h2>Public Suffix List</h2>
+<p>The engine uses this table to identify registrable domains. The table remains under the <a href="credits/MPL-2.0.txt">Mozilla Public License 2.0</a>. Download the unmodified <a download href="credits/suffixes.blood">table source</a> and <a download href="credits/psl.py">generator</a> from Blood Browser 0.1.12.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,115 @@
+namespace berkfront
+
+/// Emit a stack program from the compiler's parsed tree. Source offsets
+/// stay with each instruction so the target can explain unsupported code.
+priv fn emit(span: blood.TextSpan, op: str, text: str) needs { Records } {
+    let _ = Records.write(span.lo, span.hi, op, text)
+}
+
+priv fn type_name(tree: blood.Surface, id: blood.SurfaceTyId) -> str {
+    match tree.types[id.index()].kind {
+        .Path { name, args } => if args.len() == 0 { name.clone() } else { "generic" }
+        .Unit => "()"
+        _ => "compound"
+    }
+}
+
+priv fn lower_expr(tree: blood.Surface, src: str, id: blood.SurfaceExprId, depth: u32) needs { Records } {
+    let expr = tree.exprs[id.index()]
+    let at = expr.span
+    if depth > 96 { emit(at, "unsupported", "deep nesting"); return }
+    let next = depth + 1
+    match expr.kind {
+        .Lit { spelling } => {
+            if blood.is_string_literal(spelling) {
+                try {
+                    match blood.resolve.literal(spelling, at)? {
+                        .Str { value } => emit(at, "string", value)
+                        _ => emit(at, "unsupported", "literal")
+                    }
+                } catch { _ => emit(at, "unsupported", "string literal") }
+            } else { emit(at, "literal", spelling) }
+        }
+        .Path { name } => emit(at, "read", name)
+        .Unary { op, operand } => {
+            lower_expr(tree, src, operand, next)
+            emit(at, "unary", blood.pratt_unop_spelling(op))
+        }
+        .Binary { op, lhs, rhs } => {
+            lower_expr(tree, src, lhs, next)
+            lower_expr(tree, src, rhs, next)
+            emit(at, "binary", blood.pratt_binop_spelling(op))
+        }
+        .Call { callee, args, .. } | .DotCall { recv: callee, args, .. } => {
+            let target = tree.exprs[callee.index()].span
+            let hi = match expr.kind {
+                .DotCall { member_hi, .. } => member_hi
+                _ => target.hi
+            }
+            emit(at, "args", "")
+            for arg in args { lower_expr(tree, src, arg.value, next) }
+            emit(at, "call", src[target.lo.to_u64()..hi.to_u64()].clone())
+        }
+        .Propagate { operand } => {
+            lower_expr(tree, src, operand, next)
+            emit(at, "propagate", "")
+        }
+        .Let { name, ty, value, body } => {
+            if ty is .Some(annotation) {
+                let t = type_name(tree, annotation)
+                if t != "i64" && t != "str" && t != "bool" {
+                    emit(at, "unsupported", "local type")
+                }
+            }
+            lower_expr(tree, src, value, next)
+            emit(at, "bind", name)
+            lower_expr(tree, src, body, next)
+            emit(at, "leave", name)
+        }
+        .Block { stmts, tail } => {
+            for stmt in stmts {
+                lower_expr(tree, src, stmt, next)
+                emit(at, "discard", "")
+            }
+            if tail is .Some(last) { lower_expr(tree, src, last, next) }
+            else { emit(at, "literal", "()") }
+        }
+        .If { cond, then_branch, else_branch } => {
+            lower_expr(tree, src, cond, next)
+            emit(at, "if", "")
+            lower_expr(tree, src, then_branch, next)
+            emit(at, "else", "")
+            if else_branch is .Some(other) { lower_expr(tree, src, other, next) }
+            else { emit(at, "literal", "()") }
+            emit(at, "end", "")
+        }
+        .Return { value } => {
+            if value is .Some(v) { lower_expr(tree, src, v, next) }
+            else { emit(at, "literal", "()") }
+            emit(at, "return", "")
+        }
+        _ => emit(at, "unsupported", "expression")
+    }
+}
+
+priv fn lower(tree: blood.Surface, src: str) needs { Records } {
+    for item in tree.items {
+        match item.kind {
+            .Fn { generics, params, ret, body, .. } => {
+                if generics.len() != 0 || item.attrs.len() != 0 || item.contracts.len() != 0 {
+                    emit(item.span, "unsupported", "generic, attributed or contracted function")
+                }
+                emit(item.span, "fn", item.name)
+                for param in params {
+                    emit(param.span, "param", param.name)
+                    emit(param.span, "type", type_name(tree, param.ty))
+                }
+                let result = match ret { .Some(ty) => type_name(tree, ty), .None => "()" }
+                emit(item.span, "body", result)
+                lower_expr(tree, src, body, 0)
+            }
+            .Test => {}
+            _ => emit(item.span, "unsupported", "declaration")
+        }
+    }
+}

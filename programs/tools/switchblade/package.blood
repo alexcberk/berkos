@@ -1,0 +1,9 @@
+Package {
+    name: "switchblade"
+    entry: "switchblade.call"
+    caps: []
+    ffi: Ffi {
+        symbols: ["switchblade_run", "berkos_output"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}

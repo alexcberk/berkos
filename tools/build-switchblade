@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Build the launcher from Switchblade v0.1.4 without desktop platform services.
+set -euo pipefail
+exec </dev/null
+export CI=1 GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GH_PROMPT_DISABLED=1
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=''
+export GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1='!gh auth git-credential'
+export BLOOD_JOBS=2 BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0 BLOOD_CALLS=off
+unset BLOOD_DB
+cd "$(dirname "$0")/.."
+root=$PWD
+timeout -k 2 8 blood --version | grep -E '^blood 0\.0\.26 '
+pin=2cd7926839a9ab99623f10ce395c1d8470f73abb
+mkdir -p .local/utility
+scratch=$(mktemp -d "$root/.local/utility/launcher.XXXXXXXX")
+trap 'timeout -k 2 12 rm -rf -- "$scratch"' EXIT
+repo=${SWITCHBLADE_SOURCE:-}
+if [[ -z $repo ]]; then
+  repo=$scratch/repo
+  timeout -k 2 6 git init -q --template= "$repo"
+  timeout -k 3 50 git -C "$repo" fetch -q --depth 1 --no-tags https://github.com/anomalyco/switchblade.git "$pin"
+fi
+mkdir -p "$scratch/source" "$scratch/pkg/switchblade"
+timeout -k 2 18 git -C "$repo" archive "$pin" src LICENSE site/icon-192.png |
+  timeout -k 2 14 tar xf - -C "$scratch/source"
+export TOOL_LD=${BLOOD_WASM_LD:-$(command -v wasm-ld)}
+cd "$scratch"
+printf '%s\n' '#!/bin/sh' 'exec "$TOOL_LD" --max-memory=67108864 --threads=2 "$@"' > wasm-ld
+chmod +x wasm-ld
+export BLOOD_WASM_LD=$scratch/wasm-ld
+src=$scratch/source/src
+bridge=$root/programs/tools/switchblade
+cp "$bridge/workspace.blood" .
+(
+  cd pkg/switchblade
+  cp "$bridge"/{main,package}.blood "$src"/search/{matcher,usage}.blood "$src/input/text.blood" .
+  cp "$src"/calc/{calc,calc_math,color,color_format,convert,convert_decimal,convert_fx,datetime,datetime_calc,datetime_zones}.blood .
+  # Keep the pure query, ranking and unit helpers from their native modules.
+  {
+    echo 'namespace switchblade'
+    sed -n '/^priv const SWAR_/p; /^priv fn is_word_sep(/,/^}/p; /^priv fn find_sub_from(/,/^}/p; /^priv fn split_query_terms(/,/^}/p' "$src/search/search.blood"
+    sed -n '/^priv fn res_score_keywords(/,/^}/p; /^priv fn res_score_titled_keywords(/,/^}/p' "$src/search/results_rank.blood"
+    sed -n '/^priv const DEFAULT_CURRENCY:/p' "$src/settings/default_currency.blood"
+  } > helpers.blood
+  sed '/^priv fn rates_extra_fiat_index(/,/^}/ { /^}/q; }' "$src/widgets/rates.blood" > rates.blood
+)
+timeout -k 4 48 blood build switchblade.call --target wasm32-unknown-unknown --emit cdylib --opt s -o switchblade.wasm
+timeout -k 2 8 node --input-type=module -e '
+  import {readFileSync} from "node:fs"
+  const mod = new WebAssembly.Module(readFileSync("switchblade.wasm"))
+  const imports = WebAssembly.Module.imports(mod)
+  if (imports.length !== 1 || imports[0].module !== "env" || imports[0].name !== "berkos_output"
+    || !WebAssembly.Module.exports(mod).some(x=>x.name === "switchblade_run"))
+    throw Error("Unexpected launcher ABI " + JSON.stringify(imports))
+'
+install -m 644 switchblade.wasm "$root/public/tools/"
+install -m 644 source/LICENSE "$root/public/guest/credits/Switchblade-MIT.txt"
+install -m 644 source/site/icon-192.png "$root/public/assets/switchblade.png"
+wc -c switchblade.wasm

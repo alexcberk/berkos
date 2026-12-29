@@ -1,0 +1,78 @@
+namespace switchblade
+
+priv extern service Output {
+    fn write(data: [u8]) -> u32 = "berkos_output"
+}
+
+priv fn answer(q: str, now: i64, offset: i64) -> str {
+    if eval_color(q) is .Some(color) {
+        return "Color\t${color.title}\t${color.copy_text}\t${color.subtitle}\t${color.hex}"
+    }
+    if eval_convert(q) is .Some(unit) {
+        if unit.category == "Crypto" || unit.category == "Currency" { return "" }
+        return "${unit.category}\t${unit.title}\t${unit.copy_text}\t${unit.subtitle}"
+    }
+    if eval_datetime(q, now, offset) is .Some(date) {
+        return "${date.category}\t${date.title}\t${date.copy_text}\t${date.subtitle}"
+    }
+    if eval_calc(q) is .Some(value) {
+        return "Calculator\t${value.formatted}\t${value.formatted}\t${value.expr}"
+    }
+    ""
+}
+
+priv fn collect_usage(history: str, now: i64) -> UsageStore {
+    let usage = UsageStore.new()
+    for record in std.text.split(history, "\n") {
+        let parts = std.text.split(record, "\t")
+        if parts.len() == 2 && usage_parse_i64(parts[1]) is .Some(ts) {
+            if ts >= 0 && ts <= now { UsageStore.record_launch(mut usage, parts[0], "", ts) }
+        }
+    }
+    usage
+}
+
+priv fn score(title: str, keywords: str, terms: Vec<str>) -> MatchReceipt {
+    let lower = std.text.lower(title)
+    let words = std.text.split(std.text.lower(keywords), " ")
+    let masks: Vec<u64> = []
+    for word in words { masks.push(compute_word_starts(word)) }
+    let hit = res_score_titled_keywords(title, lower, compute_word_starts(title), words, masks, terms)
+    if hit.lexical_cb > 0 || terms.len() != 1 { return hit }
+    let swap = match_typo_swap(lower, terms[0])
+    if swap.lexical_cb > 0 { return swap }
+    match_typo_osa1(lower, terms[0])
+}
+
+/// One record per entry. The host keeps the actions and receives only indices and byte highlights.
+@export("switchblade_run")
+pub fn call(query: [u8], records: [u8], recent: [u8], clock: [u8]) -> u32 needs { Output } {
+    if query.len > 1024 || records.len > 196608 || recent.len > 8192 || clock.len > 64 { return 1 }
+    let q = std.text.from_utf8_slice(query) ?? return 1
+    let rows = std.text.from_utf8_slice(records) ?? return 1
+    let times = std.text.split(std.text.from_utf8_slice(clock) ?? return 1, "\t")
+    if times.len() != 2 { return 1 }
+    let now = usage_parse_i64(times[0]) ?? return 1
+    let offset = usage_parse_i64(times[1]) ?? return 1
+    let usage = collect_usage(std.text.from_utf8_slice(recent) ?? return 1, now)
+    let terms = split_query_terms(q)
+    let out = std.bytes.Bytes.new()
+    if terms.len() > 0 { out.push_str(answer(q, now, offset)) }
+    let index: u64 = 0
+    for row in std.text.split(rows, "\n") {
+        let fields = std.text.split(row, "\t")
+        if fields.len() != 3 { return 1 }
+        let hit = if terms.len() == 0 { MatchReceipt {} } else { score(fields[1], fields[2], terms) }
+        if terms.len() == 0 || hit.lexical_cb > 0 {
+            let boost = UsageStore.frecency_cb(usage, fields[0], now)
+            let tier: u64 = if terms.len() == 1 && hit.class is MatchClass.Exact {
+                if hit.hl_mask64 != 0 { 6 } else { 5 }
+            } else if hit.class is MatchClass.TypoOsa1 { 2 } else { 3 }
+            let rank = pack_rank_key(tier, hit.lexical_cb + boost, hit.lexical_cb, 0, 65535 - index)
+            let mask = hit.hl_mask64
+            out.push_str("\n$index\t$rank\t$mask")
+        }
+        index += 1
+    }
+    Output.write(out.view_of())
+}

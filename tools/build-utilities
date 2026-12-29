@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Build the optional Blood programs, or just the named ones.
+set -euo pipefail
+exec </dev/null
+export CI=1 GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
+export BLOOD_JOBS=2 BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0
+unset BLOOD_DB
+cd "$(dirname "$0")/.."
+root=$PWD
+mkdir -p .local/utility public/tools
+scratch=$(mktemp -d "$root/.local/utility/build.XXXXXXXX")
+trap 'timeout -k 2 15 rm -rf -- "$scratch"' EXIT
+timeout -k 2 8 blood --version | grep -E '^blood 0\.0\.25 '
+
+source_tree=${BLOOD_SOURCE:-}
+if [[ -z $source_tree ]]; then
+  archive=$root/.local/utility/blood-0.0.25.tar.gz
+  checksum=26bbe6ab2fc277aca02817b9020e592d89e1af0b32552dfbc6a0aa7e460205ca
+  if [[ ! -f $archive ]]; then
+    curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 75 \
+      https://codeload.github.com/anomalyco/blood/tar.gz/refs/tags/v0.0.25 -o "$scratch/source.tgz"
+    echo "$checksum  $scratch/source.tgz" | timeout -k 2 10 shasum -a 256 -c -
+    mv "$scratch/source.tgz" "$archive"
+  fi
+  echo "$checksum  $archive" | timeout -k 2 10 shasum -a 256 -c -
+  source_tree=$scratch/source
+  mkdir "$source_tree"
+  timeout -k 3 35 tar -xzf "$archive" --strip-components=1 -C "$source_tree"
+fi
+src=$(cd "$source_tree" && pwd)
+export TOOL_LD=${BLOOD_WASM_LD:-$(command -v wasm-ld)}
+printf '%s\n' '#!/bin/sh' 'exec "$TOOL_LD" --max-memory=134217728 --threads=2 "$@"' > "$scratch/wasm-ld"
+chmod +x "$scratch/wasm-ld"
+export BLOOD_WASM_LD=$scratch/wasm-ld
+
+build_tool() (
+  name=$1
+  case $name in
+    bsqlite) entry=bsqlite.cabi; seconds=120; callback='' ;;
+    bjq) entry=bjq.call; seconds=80; callback='' ;;
+    bgrep|bmd) entry=$name.call; seconds=40; callback=berkos_output ;;
+    vt) entry=berkvt.call; seconds=35; callback=vt_run ;;
+    vim) entry=vim.call; seconds=25; callback='' ;;
+    *) echo "Unknown program: $name" >&2; exit 2 ;;
+  esac
+  program=$root/programs/tools/$name
+  mkdir -p "$scratch/$name/pkg"
+  cd "$scratch/$name"
+  cp "$program/workspace.blood" .
+  case $name in
+    vim)
+      mkdir pkg/vim
+      cp "$program"/{main,package}.blood pkg/vim/
+      ;;
+    bsqlite) timeout -k 2 10 cp -R "$src/pkg/bsqlite" . ;;
+    bjq)
+      timeout -k 2 10 cp -R "$src"/pkg/{regex,verify} pkg/
+      timeout -k 2 10 cp -R "$src/apps/bjq" .
+      cp "$program"/{bridge,package}.blood bjq/
+      ;;
+    vt)
+      mkdir -p pkg/berkvt pkg/ui
+      timeout -k 2 12 cp -R "$src"/pkg/{ansi,terminal,verify,vt} pkg/
+      timeout -k 2 8 cp -R "$src/pkg/ui/tokens" pkg/ui/
+      cp "$program"/{main,package}.blood pkg/berkvt/
+      ;;
+    bgrep)
+      mkdir pkg/bgrep
+      timeout -k 2 10 cp -R "$src"/pkg/{regex,verify} pkg/
+      cp "$program"/{main,package}.blood pkg/bgrep/
+      # Use the CLI's in-memory matching path without the file walker.
+      app=$src/apps/bgrep
+      {
+        echo 'namespace bgrep'
+        sed -n '/^pub const NL: /p; /^priv fn crlf_text_end(/,/^}/p' "$app/search.blood"
+        sed -n '/^priv fn parse_engine(/,/^}/p' "$app/engine.blood"
+        echo '@overflow(wrap)'
+        sed -n '/^priv fn find_nl_in(/,/^}/p' "$app/search/literal.blood"
+        sed -n '/^priv fn regex_line_is_match(/,/^}/p' "$app/search/regex.blood"
+      } > pkg/bgrep/search.blood
+      ;;
+    bmd)
+      mkdir pkg/bmd
+      timeout -k 2 10 cp -R "$src"/pkg/{ansi,html,md} pkg/
+      cp "$program"/{main,package}.blood pkg/bmd/
+      # Preserve bmd's renderer selection without CLI annotations or paths.
+      {
+        echo 'namespace bmd'
+        echo '@derive(Copy)'
+        sed -n '/^pub enum Output {/,/^}/ { /@cli.Command/!p; }
+                /^pub struct Args {/,/^}/ { /file: /!p; }
+                /^pub fn renderer(/,/^}/p' "$src/apps/bmd/main.blood"
+      } > pkg/bmd/renderer.blood
+      ;;
+  esac
+  timeout -k 5 "$seconds" blood build "$entry" --target wasm32-unknown-unknown --emit cdylib --opt s -o "$name.wasm"
+  timeout -k 2 10 node --input-type=module -e '
+    import {readFileSync} from "node:fs"
+    const [name, callback] = process.argv.slice(1)
+    const module = new WebAssembly.Module(readFileSync(name + ".wasm"))
+    const imports = WebAssembly.Module.imports(module)
+    if (imports.length !== Number(!!callback) || imports.some(i =>
+        i.module !== "env" || i.kind !== "function" || i.name !== callback))
+      throw Error("Unexpected " + name + " imports " + JSON.stringify(imports))
+    if (name === "bsqlite") {
+      const api = new WebAssembly.Instance(module).exports
+      api.__wasm_call_ctors?.()
+      if (api.bsqlite_abi_version() !== 1) throw Error("Expected bsqlite ABI 1")
+    }
+  ' "$name" "$callback"
+  install -m 644 "$name.wasm" "$root/public/tools/$name.wasm"
+  timeout -k 2 8 shasum -a 256 "$name.wasm"
+)
+if [[ $# -eq 0 ]]; then set -- bsqlite bjq bgrep bmd vt vim; fi
+for program in "$@"; do build_tool "$program"; done

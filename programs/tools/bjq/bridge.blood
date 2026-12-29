@@ -1,0 +1,58 @@
+namespace bjq
+
+priv layer Sandbox: QueryHost {
+    fn refill(_source: Input, mut _fd: Option<i32>, mut _data: std.bytes.Bytes) -> bool fails { Fault } { true }
+    fn release(mut _fd: Option<i32>) {}
+    fn diagnostic(mut tape: Vec<str>, text: str) { tape.push(text.clone()) }
+    fn now_ns() -> i64 { 0 }
+    fn zone_offset(_seconds: i64) -> Option<i64> { .Some(0) }
+    fn zone_name(_offset: i64) -> str { "UTC" }
+    fn no_color() -> bool { true }
+    fn environment() -> Value { ObjAccum.new().into_value() }
+    fn program_name() -> str { "bjq" }
+    fn origin() -> str { "." }
+    fn directory() -> str { "." }
+    fn home() -> str { "." }
+    fn module_file(_path: std.path.OsPath) -> Option<ModuleFile> { .None }
+}
+
+priv fn filter_document(filter: str, input: [u8], capacity: u64) -> str fails { Fault } {
+    let vars: Vec<Var> = Vec.new()
+    let ast = parse_query(filter.clone(), move vars)?
+    if ast.effects {
+        fail compile("bjq runs one document without streams, diagnostics, halt or a clock")
+    }
+    for node in ast.nodes {
+        if node is .Call { op: .Env | .InputFilename | .InputLineNumber, .. } {
+            fail compile("bjq has no host environment or input file metadata")
+        }
+    }
+    let root = ast.root
+    let value = decode_document(input, MAX_DOCUMENT_DEPTH)?
+    let results = provide { Sandbox } { eval(mut ast, root, value)? }
+    let out = std.bytes.Bytes.with_capacity(128)
+    let fmt = Format { compact: false, sorted: false }
+    for i in 0..results.len() {
+        if i > 0 { out.push_byte(10) }
+        render(results.get(i).clone(), fmt, 0, mut out)
+        if out.len() > capacity { fail Fault { kind: .Output, msg: "bjq output too large", path: "" } }
+    }
+    out.to_str() ?? ""
+}
+
+// Negative lengths carry a UTF-8 fault message. Zero is a successful empty stream.
+@export("bjq_run")
+pub fn call(query: [u8], input: [u8], mut output: [u8]) -> i32 {
+    let filter = std.text.from_utf8_slice(query) ?? return -(output.len.to_i32() + 1)
+    let failed = false
+    let result = try { filter_document(filter, input, output.len)? } catch {
+        Fault { msg, .. } => {
+            failed = true
+            if msg.len == 0 { "bjq filter failed" } else { msg.clone() }
+        }
+    }
+    let bytes = std.bytes.of_str(result)
+    if bytes.len() > output.len { return -(output.len.to_i32() + 1) }
+    for i: u64 in 0..bytes.len() { output[i] = bytes[i] }
+    if failed { -bytes.len().to_i32() } else { bytes.len().to_i32() }
+}

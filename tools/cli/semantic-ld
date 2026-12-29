@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "$TOOL_LD" --max-memory=134217728 --threads=2 "$@"

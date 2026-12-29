@@ -1,0 +1,29 @@
+<svg viewBox="0 0 640 260" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <pattern id="furrows" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(57)">
+      <path d="M0 0V4" stroke="#707841" stroke-width="1.2" opacity=".34"/>
+    </pattern>
+    <pattern id="tree" width="23" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="5" fill="#618358"/>
+      <circle cx="15" cy="10" r="4.5" fill="#779858"/>
+      <circle cx="5" cy="2" r="3.6" fill="#8fa361"/>
+    </pattern>
+  </defs>
+  <rect width="640" height="260" fill="#e5ddad"/>
+  <g transform="rotate(-10 320 130)">
+    <path fill="#eacb88" d="M-50-90H68V94H-50zM300 213h174v144H300zM570 28h140v157H570z"/>
+    <path fill="#b8c888" d="M68-76h216V38H68zM74 38h127v116H74zM357-40h110V89H357zM-40 213h240v90H-40zM493 185h220v130H493z"/>
+    <path fill="#9cb576" d="M202 38h81v116h-81zM300 144h167v69H300zM468-60h103v88H468z"/>
+    <path fill="url(#furrows)" d="M-50-90H68V94H-50zM300 213h174v144H300zM570 28h140v157H570zM202 38h81v116h-81zM300 144h167v69H300zM468-60h103v88H468z"/>
+    <path fill="url(#tree)" d="M-40 196H68v107H-40zM469 136h58v75h-58zM202 155h80v55h-80zM69-40h54v78H69z"/>
+    <path fill="none" stroke="#fff7d8" stroke-width="4" d="M68-60v420M-40 95H68m0-57h216m-84 0v177M68 154h214M467-70v440M468 28h220m-117 0v156M468 185h213M295 144h172M-40 213h505"/>
+    <g fill="#b97b54" stroke="#fff8df" stroke-width="2">
+      <path d="M80 46h16v10H80zM80 61h8v7h-8zM543 151h18v24h-18zM526 158h13v10h-13z"/>
+    </g>
+  </g>
+  <path d="M330-18c-59 29 7 61-56 77-36 10-24 40 0 48 29 10 72-19 89 16 18 39-91 53-42 96 38 31 97 13 62 70" fill="none" stroke="#bad0a2" stroke-width="48"/>
+  <path d="M330-18c-59 29 7 61-56 77-36 10-24 40 0 48 29 10 72-19 89 16 18 39-91 53-42 96 38 31 97 13 62 70" fill="none" stroke="#83bac0" stroke-width="22"/>
+  <path d="M328-18c-62 29 7 61-56 77-36 10-24 40 0 48 29 10 72-19 89 16 18 39-91 53-42 96 38 31 97 13 62 70" fill="none" stroke="#daebe1" stroke-width="2" stroke-dasharray="54 42 14 8"/>
+  <path d="m-10 45 660 170" fill="none" stroke="#9d8e6a" stroke-width="12" opacity=".72"/>
+  <path d="m-10 45 660 170" fill="none" stroke="#fff5db" stroke-width="8"/>
+</svg>

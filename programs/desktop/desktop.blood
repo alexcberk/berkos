@@ -1,0 +1,147 @@
+/// Window policy runs separately from presentation. Width and height are bounded
+/// by the workspace. Compact mode can show one application while preserving
+/// normal window rectangles for the next large-screen layout.
+namespace desktop
+
+priv const CAP: u32 = 32
+priv const WORDS: u64 = 264
+priv const FIRST: u64 = 8
+priv fn at(id: u32) -> u64 { FIRST + (id % CAP).to_u64() * 8 }
+priv fn min(a: u32, b: u32) -> u32 { if a < b { a } else { b } }
+priv fn max(a: u32, b: u32) -> u32 { if a > b { a } else { b } }
+
+priv fn front(s: [u32]) -> u32 {
+    let owner: u32 = 0
+    let z: u32 = 0
+    for i: u32 in 0..CAP {
+        let p = at(i)
+        if s[p] != 0 && s[p+5] == 0 && s[p+7] > z {
+            owner = s[p]
+            z = s[p+7]
+        }
+    }
+    owner
+}
+
+priv fn raise(mut s: [u32], p: u64) -> u32 {
+    if s[p+7] != s[2] {
+        // Compact z-order values without disturbing relative ordering.
+        let old = s[p+7]
+        for i: u32 in 0..CAP {
+            let q = at(i)
+            if s[q+7] > old { s[q+7] -= 1 }
+        }
+        s[p+7] = s[2]
+    }
+    s[p+5] = 0
+    s[p]
+}
+
+priv fn fit(mut s: [u32], p: u64) {
+    s[p+3] = min(s[0],max(s[p+3],336))
+    s[p+4] = min(s[1],max(s[p+4],242))
+    s[p+1] = min(s[p+1],s[0]-s[p+3])
+    s[p+2] = min(s[p+2],s[1]-s[p+4])
+}
+
+priv fn place(mut s: [u32], p: u64, w: u32, h: u32, index: u32) {
+    s[p+3] = w
+    s[p+4] = h
+    fit(mut s,p)
+    let delta = (index%5)*18
+    s[p+1] = (s[0]-s[p+3])/2 + delta
+    s[p+2] = (s[1]-s[p+4])/2 + delta
+    fit(mut s,p)
+}
+
+// 0 display, 1 new, 2 focus, 3 move, 4 resize, 5 minimize, 6 zoom,
+// 7 release, 8 read, 9 active PID, 10 group hide, 11 tile, 12 reflow.
+@export("window_call")
+pub fn window(mut s: [u32], op:u32, id:u32, a:u32, b:u32, c:u32) -> u32 {
+    if s.len != WORDS { return 0 }
+    if op == 0 {
+        if a == 0 || b == 0 { return 0 }
+        s[0] = min(a,32768)
+        s[1] = min(b,32768)
+        s[3] = min(c,1)
+        if s[3] == 0 {
+            for i: u32 in 0..CAP {
+                let q = at(i)
+                if s[q] != 0 { fit(mut s,q) }
+            }
+        }
+        return 1
+    }
+    if op == 9 { return front(s) }
+    if op == 10 {
+        for i: u32 in 0..CAP {
+            let q=at(i)
+            if s[q] != 0 { s[q+5]=1 }
+        }
+        return 1
+    }
+    if id < 2 || s[0] == 0 || s[1] == 0 { return 0 }
+    let p = at(id)
+    if op == 1 {
+        if s[p] != 0 { return 0 }
+        s[p] = id
+        place(mut s,p,a,b,s[2])
+        s[2] += 1
+        s[p+7] = s[2]
+        return id
+    }
+    if s[p] != id { return 0 }
+    if op == 12 && s[3] == 0 {
+        place(mut s,p,a,b,c)
+        return 1
+    }
+    if op == 2 { return raise(mut s,p) }
+    if op == 3 || op == 4 {
+        if s[3] == 1 || s[p+6] == 1 { return 0 }
+        let offset: u64 = if op == 3 { 1 } else { 3 }
+        s[p+offset] = a
+        s[p+offset+1] = b
+        if op == 4 {
+            s[p+3] = min(a,s[0]-s[p+1])
+            s[p+4] = min(b,s[1]-s[p+2])
+        }
+        fit(mut s,p)
+        return 1
+    }
+    if op == 5 {
+        s[p+5] = 1
+        return 1
+    }
+    if op == 6 {
+        s[p+6] = 1 - s[p+6]
+        return raise(mut s,p)
+    }
+    if op == 7 {
+        let z = s[p+7]
+        for i: u32 in 0..CAP {
+            let q=at(i)
+            if s[q+7] > z { s[q+7] -= 1 }
+        }
+        for j:u64 in 0..8 { s[p+j]=0 }
+        s[2] -= 1
+        return 1
+    }
+    if op == 8 && a < 8 {
+        if s[p+6] == 1 || s[3] == 1 {
+            if a == 1 || a == 2 { return 0 }
+            if a == 3 { return s[0] }
+            if a == 4 { return s[1] }
+        }
+        return s[p+a.to_u64()]
+    }
+    if op == 11 && s[3] == 0 {
+        s[p+6] = 0
+        s[p+1] = if a == 0 { 0 } else { s[0]/2 }
+        s[p+2] = 0
+        s[p+3] = if a == 0 { s[0]/2 } else { s[0]-s[p+1] }
+        s[p+4] = s[1]
+        fit(mut s,p)
+        return raise(mut s,p)
+    }
+    0
+}

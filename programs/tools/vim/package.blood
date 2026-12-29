@@ -1,0 +1,6 @@
+Package {
+    name: "vim"
+    entry: "vim.call"
+    caps: []
+    ffi: Ffi { symbols: ["vim_run"] }
+}

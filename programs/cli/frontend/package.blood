@@ -1,0 +1,10 @@
+Package {
+    name: "berkfront"
+    entry: "berkfront.call"
+    caps: [.Net]
+    ffi: Ffi {
+        symbols: ["blood_front_run", "berkos_record"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+    deps: [Dep { name: "blood", caps: [.Net] }]
+}
